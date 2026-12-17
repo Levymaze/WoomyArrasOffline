@@ -232,12 +232,14 @@
   .checkbox-container .checkbox-indicator {
     display: inline-block;
     vertical-align: middle;
-    width: 3%;
-    height: 3%;
-    border-style: double;
+    width: 22px;
+    height: 22px;
+    box-sizing: border-box;
+    border-style: solid;
     border-color: rgba(0, 0, 0, .5);
     border-width: 2px;
-    border-radius: 3px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, .18);
     transition: var(--transition-time)
   }
 
@@ -267,6 +269,31 @@
   #optionsMenu>button:active {
     transform: scale(.95);
     filter: brightness(.95)
+  }
+
+  #optionsMenu [data-settings-tab] {
+    color: var(--options-menu-text-color);
+    font-size: 1vw;
+    margin: 1%
+  }
+
+  #optionsMenu [data-settings-tab] select,
+  #optionsMenu [data-settings-tab] input[type=text],
+  #optionsMenu [data-settings-tab] input[type=number],
+  #optionsMenu [data-settings-tab] button {
+    margin: 3px;
+    padding: 5px;
+    background: var(--options-menu-element-background-color);
+    border: 1px solid var(--options-menu-element-background-color);
+    border-radius: var(--main-border-raidus);
+    color: var(--options-menu-text-color)
+  }
+
+  #optionsMenu [data-settings-tab] input[type=color] {
+    width: 34px;
+    height: 24px;
+    padding: 0;
+    vertical-align: middle
   }
 
   #adminMenu {
@@ -1147,7 +1174,7 @@
               <option value=growthtdm>Growth 4TDM
               <option value=growth2tdm>Growth 2TDM
               <option value=growthmazetdm>Growth Maze 4TDM
-              <option value=growthbossv2>Growth Siege (broken)
+              <option value=growthbossv2>Growth Siege
               <option value=growthboss>Growth Boss Rush
               <option value=growthsolovteam>Growth Solo vs Team
               <option value=growthsolovteamcorners>Growth Solo vs Team (Corners)
@@ -1228,7 +1255,8 @@
       </div>
     </div>
   </div>
-  <script src="js/31-token-logic.js?v=20260828f"></script><script src="js/32-mockup-polyfill.js?v=20260828f"></script><script src="js/33-part.js"></script>
+    <script src="js/31-token-logic.js?v=20260828f"></script><script src="js/32-mockup-polyfill.js?v=20261114a"></script><script src="js/33-part.js"></script>
+
 
   <script src="js/34-ads.js"></script>
 

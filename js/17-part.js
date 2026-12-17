@@ -9007,21 +9007,21 @@ defExport.opAnnihilator = makeAuto({
     PARENT: [defExport.genericTank],
     DANGER: 7,
     GUNS: [{
-        POSITION: [18.25, 19.5, 1, 0, 0, -30, .5],
+        POSITION: [21, 19.5, 1, 0, 0, -30, .5],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.op_anni]),
+            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.anni]),
             TYPE: defExport.bullet
         }
     }, {
-        POSITION: [18.25, 19.5, 1, 0, 0, 30, .5],
+        POSITION: [21, 19.5, 1, 0, 0, 30, .5],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.op_anni]),
+            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.anni]),
             TYPE: defExport.bullet
         }
     }, {
-        POSITION: [22, 19.5, 1, 0, 0, 0, 0],
+        POSITION: [25, 19.5, 1, 0, 0, 0, 0],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.op_anni]),
+            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.anni]),
             TYPE: defExport.bullet
         }
     }]
@@ -31400,13 +31400,13 @@ defExport.commander = {
     //LABEL: '[MG] Master',
     LABEL: 'Commander',
     DANGER: 7,
-    MAX_CHILDREN: 3,
+    MAX_CHILDREN: 10,
     BODY: {
         FOV: 1.2
     },
     STAT_NAMES: statNames.minion,
     GUNS: [{
-        POSITION: [5, 8.5, 1, 0, 0, 0, 0],
+        POSITION: [10, 12.5, 1, 0, 0, 0, 0],
         PROPERTIES: {
             SHOOT_SETTINGS: combineStats([g.basic, g.command]),
             TYPE: [defExport.annihilator, {
@@ -31416,7 +31416,7 @@ defExport.commander = {
                     FOV: .4,
                     SPEED: 1,
                     ACCELERATION: .4,
-                    HEALTH: 3,
+                    HEALTH: 20,
                     SHIELD: 0,
                     DAMAGE: 1,
                     RESIST: 1,
@@ -31426,13 +31426,13 @@ defExport.commander = {
                 AI: {
                     BLIND: true
                 },
-                CONTROLLERS: ['nearestDifferentMaster', 'canRepel', 'mapTargetToGoal', 'hangOutNearMaster'],
+                CONTROLLERS: ['nearestDifferentMaster', 'canRepel','mapAltToFire'],
                 //CONTROLLERS: ['nearestDifferentMaster', 'mapAltToFire', 'minion', 'canRepel', 'hangOutNearMaster'],
-                DRAW_HEALTH: false,
-                ACCEPTS_SCORE: false,
-                CLEAR_ON_MASTER_UPGRADE: true,
-                GIVE_KILL_MESSAGE: false,
-                CAN_BE_ON_LEADERBOARD: false
+                DRAW_HEALTH: true,
+                ACCEPTS_SCORE: true,
+                CLEAR_ON_MASTER_UPGRADE: false,
+                GIVE_KILL_MESSAGE: true,
+                CAN_BE_ON_LEADERBOARD: true
             }],
             STAT_CALCULATOR: gunCalcNames.drone,
             AUTOFIRE: true,
@@ -36420,7 +36420,7 @@ defExport.anniConq = {
     GUNS: [{
         POSITION: [25, 19.5, 1, 0, 0, 180, 0],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.anni, g.flank, g.bit_less_reload]),
+            SHOOT_SETTINGS: combineStats([g.basic, g.pound, g.destroy, g.anni, g.flank, g.bit_less_reload, g.less_recoil]),
             TYPE: defExport.bullet,
             LABEL: 'Annihilator'
         }
@@ -36429,7 +36429,7 @@ defExport.anniConq = {
     }, {
         POSITION: [3.9, 18, 1.2, 18, 0, 0, 0],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.block, g.construct, g.flank, g.bit_less_reload]),
+            SHOOT_SETTINGS: combineStats([g.trap, g.block, g.construct, g.flank, g.bit_less_reload, g.bit_less_reload, g.bit_less_recoil]),
             TYPE: defExport.block,
             LABEL: 'Constructor',
 
@@ -55780,9 +55780,9 @@ defExport.thiccRanger = {
         FOV: 3
     },
     GUNS: [{
-        POSITION: [256, 8.5, 1, 0, 0, 0, 0],
+        POSITION: [208, 8.5, 1, 0, 0, 0, 0],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic, g.sniper, g.assassin, g.ranger, g.more_reload, g.more_reload, g.more_reload]),
+            SHOOT_SETTINGS: combineStats([g.basic, g.sniper, g.assassin, g.ranger, g.more_reload, g.more_reload, g.more_reload, g.more_power, g.more_power]),
             TYPE: defExport.bullet
         }
     }, {
@@ -81727,7 +81727,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 0, 0],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+            SHOOT_SETTINGS: {
+                reload: 42.195,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -81736,7 +81750,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 360 / 7, 4 / 7],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+           SHOOT_SETTINGS: {
+                reload: 42.195,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -81745,7 +81773,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 2 * 360 / 7, 1 / 7],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+           SHOOT_SETTINGS: {
+                reload: 42.195,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -81754,7 +81796,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 3 * 360 / 7, 5 / 7],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+           SHOOT_SETTINGS: {
+                reload: 42.195,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -81763,7 +81819,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 4 * 360 / 7, 2 / 7],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+           SHOOT_SETTINGS: {
+                reload: 42.195,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -81772,7 +81842,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 5 * 360 / 7, 6 / 7],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+           SHOOT_SETTINGS: {
+                reload: 42.195,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -81781,7 +81865,21 @@ defExport.heptaTrap = {
     }, {
         POSITION: [3, 7, 1.7, 15, 0, 6 * 360 / 7, 3 / 7],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.trap, g.hexatrap]),
+           SHOOT_SETTINGS: {
+                reload: 41.44,
+                recoil: 1,
+                shudder: 1,
+                size: 1,
+                health: 1,
+                damage: 1,
+                pen: 1,
+                speed: 2,
+                maxSpeed: 1,
+                range: 1,
+                density: 1,
+                spray: 1,
+                resist: 1
+            },
             TYPE: defExport.trap,
             STAT_CALCULATOR: gunCalcNames.trap
         }
@@ -106705,9 +106803,9 @@ defExport.thiccBackShield = {
     LABEL: 'Thicc Back Shield',
     DANGER: 7,
     GUNS: [{
-        POSITION: [18, 8, 1, 0, 0, 0, 0],
+        POSITION: [22, 8, 1, 0, 0, 0, 0],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic]),
+            SHOOT_SETTINGS: combineStats([g.basic, g.more_power, g.more_reload]),
             TYPE: defExport.bullet
         }
     }],
@@ -137930,15 +138028,15 @@ defExport.crowbarT4 = {
         FOV: 1.05
     },
     GUNS: [{
-        POSITION: [70, 11.5, 1, 14, 0, 0, 0]
+        POSITION: [63, 13.3, 1, 14, 0, 0, 0]
     }, {
-        POSITION: [22, 35, .42, 6, 0, 0, 0],
+        POSITION: [21.5, 35, .45, 6, 0, 0, 0],
         PROPERTIES: {
             SKIN: 0
         }
     }],
     TURRETS: [{
-        POSITION: [3, 22, 0, 0, 180, 1],
+        POSITION: [3, 18.35, 0, 0, 180, 1],
         TYPE: [defExport.auto3gun, {
             INDEPENDENT: true,
             GUNS: [{
@@ -137950,7 +138048,7 @@ defExport.crowbarT4 = {
             }]
         }]
     }, {
-        POSITION: [3, 32, 0, 0, 180, 1],
+        POSITION: [3, 28.35, 0, 0, 180, 1],
         TYPE: [defExport.auto3gun, {
             INDEPENDENT: true,
             GUNS: [{
@@ -137962,7 +138060,7 @@ defExport.crowbarT4 = {
             }]
         }]
     }, {
-        POSITION: [3, 42, 0, 0, 180, 1],
+        POSITION: [3, 38.35, 0, 0, 180, 1],
         TYPE: [defExport.auto3gun, {
             INDEPENDENT: true,
             GUNS: [{
@@ -137986,9 +138084,9 @@ defExport.wrench = {
         FOV: 1.3
     },
     GUNS: [{
-        POSITION: [135, 11.5, 1, 0, 0, 0, 0]
+        POSITION: [137.3, 13.3, 1, 0, 0, 0, 0]
     }, {
-        POSITION: [22, 35, 0.42, 6, 0, 0, 0],
+        POSITION: [21.5, 35, .45, 6, 0, 0, 0],
         PROPERTIES: {
             SKIN: 0
         }
@@ -138041,25 +138139,25 @@ defExport.spanner = {
         FOV: 1.1
     },
     GUNS: [{
-        POSITION: [75, 12, 1, 15, 0, 0, 0],
+        POSITION: [69.5, 13.4, 1, 15, 0, 0, 0],
         PROPERTIES: {
             DRAW_Z: 30
         }
     }, {
-        POSITION: [22.5, 35, .45, 6, 0, 0, 0],
+        POSITION: [21.5, 35, .45, 6, 0, 0, 0],
         PROPERTIES: {
             SKIN: 0,
             DRAW_Z: 31
         }
     }, {
-        POSITION: [41.5, 5, 1, 0, 0, 0, -10],
+        POSITION: [39, 4.9, 1, 0, 0, 0, -10],
         PROPERTIES: {
-            SHOOT_SETTINGS: combineStats([g.basic, g.less_range, g.less_range]),
+            SHOOT_SETTINGS: combineStats([g.basic]),
             TYPE: defExport.bullet,
             DRAW_Z: -10
         }
     }, {
-        POSITION: [7.5, 9, 1, 88, 0, 0, -2],
+        POSITION: [10, 10, 1, 79.5, 0, 0, -2],
         PROPERTIES: {
             SHOOT_SETTINGS: combineStats([g.basic, g.fake]),
             TYPE: defExport.bullet,
@@ -138069,7 +138167,7 @@ defExport.spanner = {
         POSITION: [0, 0, 1, 44, 0, 0, 0]
     }],
     TURRETS: [{
-        POSITION: [3, 20.5, 0, 0, 180, 1],
+        POSITION: [3, 17.7, 0, 0, 180, 1],
         TYPE: [defExport.auto3gun, {
             INDEPENDENT: true,
             GUNS: [{
@@ -138081,7 +138179,7 @@ defExport.spanner = {
             }]
         }]
     }, {
-        POSITION: [3, 30.5, 0, 0, 180, 1],
+        POSITION: [3, 27.7, 0, 0, 180, 1],
         TYPE: [defExport.auto3gun, {
             INDEPENDENT: true,
             GUNS: [{
@@ -138093,7 +138191,7 @@ defExport.spanner = {
             }]
         }]
     }, {
-        POSITION: [3, 40.5, 0, 0, 180, 1],
+        POSITION: [3, 37.7, 0, 0, 180, 1],
         TYPE: [defExport.auto3gun, {
             INDEPENDENT: true,
             GUNS: [{
@@ -141014,11 +141112,11 @@ defExport.ultraSpawnerChild = {
         SPEED: 2.06
     },
     GUNS: [{
-        POSITION: [7.5, 11, 0, 22, 0, 0, 0],
+        POSITION: [10, 11, 0, 22, 0, 0, 0],
         PROPERTIES: {
             SHOOT_SETTINGS: {
                 reload: 40,
-                recoil: 2.8,
+                recoil: 2.9,
                 shudder: 0.1,
                 size: 1.5,
                 health: 0.85,
@@ -141117,7 +141215,7 @@ defExport.ultraSpawner = {
                 reload: 100,
                 recoil: 1.5,
                 shudder: 0.1,
-                size: 0.87,
+                size: 0.76,
                 health: 2,
                 damage: 0.35,
                 pen: 1,
@@ -141149,7 +141247,7 @@ defExport.bigMac = {
         ACCELERATION: base.ACCEL * .75
     },
     GUNS: [{
-        POSITION: [24, 26.5, 1, 18, 0, 0, 0],
+        POSITION: [20.8, 24.5, 1, 18, 0, 0, 0],
         PROPERTIES: {
             SHOOT_SETTINGS: combineStats([
                 g.basic,
@@ -141157,14 +141255,10 @@ defExport.bigMac = {
                 g.destroy,
                 g.anni,
                 g.more_recoil,
-                g.less_reload,
-                g.very_fast_launch,
+                g.bit_less_reload,
+                g.fast_launch,
                 g.more_power,
                 g.slow,
-
-
-
-
             ]),
             TYPE: defExport.bullet
         }

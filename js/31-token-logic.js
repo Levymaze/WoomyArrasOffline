@@ -50,7 +50,106 @@
                         let setting = window.Woomy[_];
                         createInput(setting);
                     }
-                    holder.innerHTML += `<button id="saveOptions">Save & Apply Options</button><button id="resetOptions">Reset Options</button><br><button id="exportOptions">Export Options</button><button id="importOptions">Import Options</button><br><input type="text" autofocus tabindex="0" spellcheck="false" placeholder="..." id="optionsResult"/>`;
+                    // Split the existing settings into focused, persistent sections.
+                    const tabBar = document.createElement("div");
+                    tabBar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin:8px 0";
+                    const panels = {};
+                    const makePanel = key => {
+                        const panel = document.createElement("div");
+                        panel.dataset.settingsTab = key;
+                        panel.style.cssText = "display:none";
+                        panels[key] = panel;
+                        holder.appendChild(panel);
+                        return panel;
+                    };
+                    const themePanel = makePanel("theme"), keyPanel = makePanel("keys"), gamePanel = makePanel("game");
+                    const themeKeys = new Set(["theme", "shaders", "filter", "pointy", "miterText", "neon", "darkBorders", "glassMode", "inverseBorderColor", "noBorders", "tintedHealth", "coloredHealthBars", "shieldbars", "fontStrokeRatio", "borderChunk", "mininumBorderChunk", "barChunk", "deathExpandRatio", "fontSizeBoost"]);
+                    for (let name in window.Woomy) {
+                        const setting = window.Woomy[name];
+                        const control = document.getElementById(`Woomy_${setting.key}`);
+                        const label = holder.querySelector(`label[for="Woomy_${setting.key}"]`);
+                        if (!control || !label) continue;
+                        const destination = themeKeys.has(setting.key) ? themePanel : gamePanel;
+                        let node = label;
+                        while (node) {
+                            const next = node.nextSibling;
+                            destination.appendChild(node);
+                            if (node.nodeName === "BR") break;
+                            node = next;
+                        }
+                    }
+                    const tabs = [["game", "Game"], ["keys", "Keybinds"], ["theme", "Theme & Colors"]];
+                    const showTab = tab => {
+                        for (const [key] of tabs) panels[key].style.display = key === tab ? "block" : "none";
+                        tabBar.querySelectorAll("button").forEach(button => button.style.opacity = button.dataset.tab === tab ? "1" : ".6");
+                    };
+                    for (const [key, title] of tabs) {
+                        const button = document.createElement("button");
+                        button.type = "button"; button.dataset.tab = key; button.textContent = title;
+                        button.onclick = () => showTab(key); tabBar.appendChild(button);
+                    }
+                    holder.querySelector("center").after(tabBar);
+                    const keyDefaults = {
+                        KEY_LEFT: 65, KEY_UP: 87, KEY_RIGHT: 68, KEY_DOWN: 83, KEY_LEFT_ARROW: 37, KEY_UP_ARROW: 38, KEY_RIGHT_ARROW: 39, KEY_DOWN_ARROW: 40,
+                        KEY_AUTO_SPIN: 67, KEY_AUTO_FIRE: 69, KEY_OVER_RIDE: 82,
+                        KEY_REVERSE_MOUSE: 86, KEY_CLASS_TREE: 219, KEY_TIER_SWITCH_2: 85,
+                        KEY_LEVEL_UP: 78, KEY_CHAT: 13, KEY_FIREFOOD: 119, KEY_SPLIT: 32,
+                        KEY_UPGRADE_ATK: 49, KEY_UPGRADE_HTL: 50, KEY_UPGRADE_SPD: 51, KEY_UPGRADE_STR: 52, KEY_UPGRADE_PEN: 53, KEY_UPGRADE_DAM: 54, KEY_UPGRADE_RLD: 55, KEY_UPGRADE_MOB: 56, KEY_UPGRADE_RGN: 57, KEY_UPGRADE_SHI: 48,
+                        KEY_SUBMERGE: 190, KEY_HYDRO: 188
+                    };
+                    const keyLabels = { KEY_LEFT: "Move left", KEY_UP: "Move up", KEY_RIGHT: "Move right", KEY_DOWN: "Move down", KEY_LEFT_ARROW: "Move left (arrow)", KEY_UP_ARROW: "Move up (arrow)", KEY_RIGHT_ARROW: "Move right (arrow)", KEY_DOWN_ARROW: "Move down (arrow)", KEY_AUTO_SPIN: "Auto spin", KEY_AUTO_FIRE: "Auto fire", KEY_OVER_RIDE: "Override", KEY_REVERSE_MOUSE: "Reverse tank", KEY_CLASS_TREE: "Tank branch viewer", KEY_TIER_SWITCH_2: "Special tier cycle", KEY_LEVEL_UP: "Level up", KEY_CHAT: "Chat", KEY_FIREFOOD: "Fire food", KEY_SPLIT: "Split", KEY_UPGRADE_ATK: "Upgrade body damage", KEY_UPGRADE_HTL: "Upgrade max health", KEY_UPGRADE_SPD: "Upgrade bullet speed", KEY_UPGRADE_STR: "Upgrade bullet health", KEY_UPGRADE_PEN: "Upgrade bullet penetration", KEY_UPGRADE_DAM: "Upgrade bullet damage", KEY_UPGRADE_RLD: "Upgrade reload", KEY_UPGRADE_MOB: "Upgrade movement speed", KEY_UPGRADE_RGN: "Upgrade health regeneration", KEY_UPGRADE_SHI: "Upgrade shield", KEY_SUBMERGE: "Submerge", KEY_HYDRO: "Hydro" };
+                    const displayKey = code => ({ 13: "Enter", 32: "Space", 37: "Left Arrow", 38: "Up Arrow", 39: "Right Arrow", 40: "Down Arrow", 188: ",", 190: ".", 219: "[", 85: "U" })[code] || String.fromCharCode(code);
+                    keyPanel.innerHTML = `<p>Click a binding, then press a new key. Changes apply immediately and are saved locally.</p>`;
+                    const savedBinds = (() => { try { return JSON.parse(localStorage.getItem("woomyKeybinds") || "{}"); } catch (error) { return {}; } })();
+                    for (const key of Object.keys(keyDefaults)) {
+                        const row = document.createElement("div");
+                        const button = document.createElement("button");
+                        button.type = "button"; button.dataset.keybind = key; button.textContent = displayKey(savedBinds[key] || keyDefaults[key]);
+                        button.onclick = () => { button.textContent = "Press a key…"; button.focus(); };
+                        button.onkeydown = event => {
+                            event.preventDefault(); event.stopPropagation();
+                            if (event.key === "Escape") return void (button.textContent = displayKey(savedBinds[key] || keyDefaults[key]));
+                            const code = event.which || event.keyCode;
+                            if (!code || code === 192) return;
+                            savedBinds[key] = code;
+                            localStorage.setItem("woomyKeybinds", JSON.stringify(savedBinds));
+                            if (window.WoomyKeybinds) window.WoomyKeybinds.set(key, code);
+                            button.textContent = displayKey(code);
+                        };
+                        row.textContent = `${keyLabels[key]}: `; row.appendChild(button); keyPanel.appendChild(row);
+                    }
+                    const resetBinds = document.createElement("button");
+                    resetBinds.type = "button"; resetBinds.textContent = "Restore Default Keybinds";
+                    resetBinds.onclick = () => {
+                        localStorage.removeItem("woomyKeybinds");
+                        for (const [key, value] of Object.entries(keyDefaults)) {
+                            delete savedBinds[key];
+                            if (window.WoomyKeybinds) window.WoomyKeybinds.set(key, value);
+                        }
+                        keyPanel.querySelectorAll("button[data-keybind]").forEach(button => button.textContent = displayKey(keyDefaults[button.dataset.keybind]));
+                    };
+                    keyPanel.appendChild(resetBinds);
+                    themePanel.insertAdjacentHTML("beforeend", `<hr><p><b>Custom palette</b> — changes are saved locally and layer over the selected built-in theme.</p><div id="woomyColorEditor"></div><button type="button" id="woomyResetColors">Reset custom colors</button>`);
+                    const colorEditor = themePanel.querySelector("#woomyColorEditor");
+                    const palette = window.WoomyThemeEditor ? window.WoomyThemeEditor.palette() : {};
+                    for (const colorName of ["blue", "red", "green", "yellow", "black", "white", "grey", "dgrey", "lgrey", "vlgrey", "guiwhite", "guiblack", "teal", "orange", "purple", "pink", "gold"]) {
+                        if (!/^#[0-9a-f]{6}$/i.test(palette[colorName] || "")) continue;
+                        const label = document.createElement("label"); label.textContent = `${colorName}: `;
+                        const input = document.createElement("input"); input.type = "color"; input.value = palette[colorName];
+                        input.oninput = () => window.WoomyThemeEditor && window.WoomyThemeEditor.setColor(colorName, input.value);
+                        label.appendChild(input); colorEditor.appendChild(label); colorEditor.appendChild(document.createElement("br"));
+                    }
+                    themePanel.querySelector("#woomyResetColors").onclick = () => {
+                        if (!window.WoomyThemeEditor) return;
+                        window.WoomyThemeEditor.resetColors();
+                        const restored = window.WoomyThemeEditor.palette();
+                        colorEditor.querySelectorAll("input[type=color]").forEach(input => {
+                            const name = input.parentNode.firstChild.textContent.replace(": ", "");
+                            if (restored[name]) input.value = restored[name];
+                        });
+                    };
+                    showTab("game");
+                    holder.insertAdjacentHTML("beforeend", `<button id="saveOptions">Save & Apply Options</button><button id="resetOptions">Reset Options</button><br><button id="exportOptions">Export Options</button><button id="importOptions">Import Options</button><br><input type="text" autofocus tabindex="0" spellcheck="false" placeholder="..." id="optionsResult"/>`);
                     document.body.appendChild(holder);
                     document.getElementById("Woomy_theme").value = Woomy["Theme"].value;
                     document.getElementById("Woomy_shaders").value = Woomy["Shader Casting"].value;
@@ -337,7 +436,7 @@
                         }).join("")
                         : `<option value="egg">Egg</option>`;
                     adminHolder.innerHTML += `<div class="test-panel-section"><p class="test-panel-title">World Edit</p><p class="test-panel-note">Adjusts map population limits. Lowering values will remove extras immediately; increasing values allows more to spawn over time. Bots are capped at 50; polygons and obstacles are capped server-side.</p><label>Boss Type: </label><select id="Woomy_AdminBossType" tabindex="-1">${bossSelectOptionsHtml}</select></br><button id="Woomy_AdminSpawnBoss">Spawn Selected Boss</button></br><label>Shape Type: </label><select id="Woomy_AdminShapeType" tabindex="-1">${shapeSelectOptionsHtml}</select></br><button id="Woomy_AdminSpawnShape">Spawn Selected Shape</button></br><label>Bot Delta (+/-): </label><input id="Woomy_AdminBotsDelta" tabindex="-1" type="number" step="1" min="-50" max="50" value="1"></br><button id="Woomy_AdminApplyBotsDelta">Apply Bot Delta</button></br><label>Set Bots: </label><input id="Woomy_AdminSetBots" tabindex="-1" type="number" step="1" min="0" max="50" value="0"></br><button id="Woomy_AdminApplySetBots">Set Bots</button></br><label>Polygon Delta (+/-): </label><input id="Woomy_AdminPolysDelta" tabindex="-1" type="number" step="1" min="-2000" max="2000" value="10"></br><button id="Woomy_AdminApplyPolysDelta">Apply Polygon Delta</button></br><label>Set Polygons: </label><input id="Woomy_AdminSetPolys" tabindex="-1" type="number" step="1" min="0" max="2000" value="0"></br><button id="Woomy_AdminApplySetPolys">Set Polygons</button></br><label>Reduce Obstacles: </label><input id="Woomy_AdminSetObstacles" tabindex="-1" type="number" step="1" min="0" max="2000" value="0"></br><button id="Woomy_AdminApplySetObstacles">Set Obstacles</button></div>`;
-                    adminHolder.innerHTML += `<div class="test-panel-section"><p class="test-panel-title">Note: *CANNOT BE USED IF YOU ARE A BETA TESTER*. Developer Token Keybinds</p><p class="test-panel-note">Requires a developer token.</p><ul class="test-panel-shortcuts"><li>\` and / - Switch to Developer tank</li><li>F - Summon square; hold to spawn more</li><li>G - Kill entity</li><li>B - Change tank color</li><li>T - Copy team/color from entity under cursor (updates team path color)</li><li>Y - Cycle team for entity under cursor (shows team message)</li><li>V - Maze wall tool: tap to place/remove at cursor, hold V and move cursor to resize</li><li>X - Passive mode toggle</li><li>J - Stealth mode toggle</li><li>; - Godmode toggle</li><li>P - Change to Basic; also resets score</li><li>K - Self-destruct</li><li>Q - Teleport to cursor; hold is ignored</li><li>Z - Pick up nearby entities, drag/hold with cursor, and press Z again to drop</li><li>I - Give +100,000 score to entity under cursor; hold to repeat</li><li>U - Remove 100,000 score from entity under cursor; hold to repeat</li><li>+ - Increase FoV</li><li>- - Decrease FoV</li><li>H - Heal entity under cursor; hold to repeat (Shift+H controls Dominator/Mothership)</li></ul></div>`;
+                    adminHolder.innerHTML += `<div class="test-panel-section"><p class="test-panel-title">Developer Token Keybinds</p><p class="test-panel-note">Hold \` with developer commands. O, U, and V are standalone.</p><ul class="test-panel-shortcuts"><li>\` + / - Switch to Developer tank</li><li>\` + F - Summon square; hold to spawn more</li><li>\` + K - Kill entity under cursor</li><li>\` + B - Change tank color</li><li>\` + T - Copy team/color from entity under cursor</li><li>\` + Y - Cycle team for entity under cursor</li><li>\` + V - Maze wall tool</li><li>\` + X - Passive mode toggle</li><li>\` + J - Stealth mode toggle</li><li>\` + I - Godmode toggle</li><li>\` + P - Change to Basic; also resets score</li><li>O - Self-destruct</li><li>\` + Q - Teleport to cursor</li><li>\` + Z - Pick up or drop nearby entities</li><li>\` + . / \` + , - Add / remove 100,000 score under cursor</li><li>\` + H - Fully heal entity under cursor</li><li>\` + S + R - Reset all skill stats (Developer)</li><li>\` + S + M - Max all skill stats (Developer/Beta Tester)</li><li>\` + + - Increase FoV; \` + - - Decrease FoV</li><li>U - Cycle special tank tiers</li><li>V - Reverse tank</li></ul></div>`;
                     let adminToggle = document.createElement("div");
                     adminToggle.id = "admin-button";
                     document.body.appendChild(adminToggle);
@@ -514,6 +613,34 @@
                                         else element.value = value;
                                         setting.set(element.type === "checkbox" ? element.checked : element.value);
                                     }
+                                    if (input.__woomyKeybinds && typeof input.__woomyKeybinds === "object") {
+                                        const importedBinds = {};
+                                        for (const [key, value] of Object.entries(keyDefaults)) {
+                                            delete savedBinds[key];
+                                            if (window.WoomyKeybinds) window.WoomyKeybinds.set(key, value);
+                                            const button = keyPanel.querySelector(`button[data-keybind="${key}"]`);
+                                            if (button) button.textContent = displayKey(value);
+                                        }
+                                        for (const [key, value] of Object.entries(input.__woomyKeybinds)) {
+                                            if (Object.prototype.hasOwnProperty.call(keyDefaults, key) && Number.isInteger(value)) {
+                                                importedBinds[key] = value;
+                                                savedBinds[key] = value;
+                                                if (window.WoomyKeybinds) window.WoomyKeybinds.set(key, value);
+                                                const button = keyPanel.querySelector(`button[data-keybind="${key}"]`);
+                                                if (button) button.textContent = displayKey(value);
+                                            }
+                                        }
+                                        localStorage.setItem("woomyKeybinds", JSON.stringify(importedBinds));
+                                    }
+                                    if (input.__woomyThemeColors && typeof input.__woomyThemeColors === "object" && window.WoomyThemeEditor) {
+                                        window.WoomyThemeEditor.resetColors();
+                                        for (const [name, value] of Object.entries(input.__woomyThemeColors)) window.WoomyThemeEditor.setColor(name, value);
+                                        const palette = window.WoomyThemeEditor.palette();
+                                        colorEditor.querySelectorAll("input[type=color]").forEach(control => {
+                                            const name = control.parentNode.firstChild.textContent.replace(": ", "");
+                                            if (palette[name]) control.value = palette[name];
+                                        });
+                                    }
                                     console.log("Settings " + resultField.value + " imported.")
                                     respond("Options have been succsesfully imported");
                                 } catch (error) {
@@ -525,7 +652,9 @@
                     };
                     exportButton.onclick = () => {
                         let out = {};
-                        for (let key of Object.keys(window.Woomy)) out[key] = window.Woomy[key].value
+                        for (let key of Object.keys(window.Woomy)) out[key] = window.Woomy[key].value;
+                        try { out.__woomyKeybinds = JSON.parse(localStorage.getItem("woomyKeybinds") || "{}"); } catch (error) { out.__woomyKeybinds = {}; }
+                        try { out.__woomyThemeColors = JSON.parse(localStorage.getItem("woomyThemeColors") || "{}"); } catch (error) { out.__woomyThemeColors = {}; }
                         navigator.clipboard.writeText(JSON.stringify(out));
                         console.log("Exported settings.");
                         respond(JSON.stringify(out), true);

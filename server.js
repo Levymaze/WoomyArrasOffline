@@ -3188,6 +3188,20 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
           if (null != e.target && (e.alt || e.main)) {
             let t,
               s = Math.sqrt(this.body.master.size / this.body.master.SIZE),
+              // A spawned minion's coreSize is set after the owner's size
+              // has already been applied, so it cannot tell us how much the
+              // minion grew. Use the spawner's original Growth size instead.
+              // This factor is only used by the left-click firing standoff
+              // below; drone controllers remain untouched.
+              m = this.body.master,
+              f =
+                m &&
+                m.growthData &&
+                Number.isFinite(m.growthData.baseSIZE) &&
+                m.growthData.baseSIZE > 0 &&
+                Number.isFinite(m.SIZE)
+                  ? Math.max(1, m.SIZE / m.growthData.baseSIZE)
+                  : 1,
               c =
                 this.body.master &&
                 Number.isFinite(this.body.master.SIZE) &&
@@ -3206,7 +3220,7 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
               y = d * u,
               p = Math.min(2, Math.pow(y, 0.7)),
               i = 60 * s * p,
-              a = 120 * s,
+              a = 50 * s * f,
               o = 135 * s * p,
               r = 1,
               n = new Vector(e.target.x, e.target.y);
@@ -4821,15 +4835,18 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
               "Growth" === c.serverName)
           ),
         targetScoreForQuarterSize: 200000,
+        // Size growth intentionally remains uncapped. Only the bonus health
+        // supplied by Growth stops increasing after this score.
+        healthScoreCap: 10000000,
         targetSizeGrowthAtScore: 0.42,
         sizeGrowthExponent: 0.74,
         skillPointPerScore: 200000,
         maxSkillPoints: 90,
-        fovPerGrowth: 0.08,
+        fovPerGrowth: 0.10,
         maxFovMultiplier: 1.15,
         // Match the full Growth health curve players receive. This applies to
         // bots, bosses, and score-accepting polygons as well as tanks.
-        healthPerGrowth: 1,
+        healthPerGrowth: 0.5,
         barrelPerGrowth: 1,
         barrelKnockbackDamage: 0.35,
         barrelKnockbackForce: 0.02,
@@ -4874,15 +4891,22 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
               scoreForGrowth / growthMode.targetScoreForQuarterSize,
               growthMode.sizeGrowthExponent
             ),
+          healthGrowthAtCap =
+            growthMode.targetSizeGrowthAtScore *
+            Math.pow(
+              Math.min(scoreForGrowth, growthMode.healthScoreCap) /
+                growthMode.targetScoreForQuarterSize,
+              growthMode.sizeGrowthExponent
+            ),
           s = (isNonTank ? nonTankSizeFactor : 1) * healthGrowth,
           i = e.growthData.baseSIZE * s;
         (e.growthData.sizeGain = i),
           (e.growthData.healthMult =
-            1 + healthGrowth * growthMode.healthPerGrowth),
+            1 + healthGrowthAtCap * growthMode.healthPerGrowth),
           (e.growthData.barrelScale = 1 + s * growthMode.barrelPerGrowth),
           // Mild, noticeable mobility penalty for large Growth tanks.
           (e.growthData.speedMult = isTank
-            ? Math.max(0.6, Math.min(1, 1 / (1 + 0.5 * s)))
+            ? Math.max(0.375, Math.min(1, 1 / (1 + 0.65 * s)))
             : 1),
           (e.growthData.rangeMult = 1),
           // Growth size should not add free projectile damage.
@@ -5086,11 +5110,35 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
           (t.accel.y += (f * l) / h);
       },
       grid = new HSHG(),
-      dirtyCheck = (e, t) =>
-        entitiesToAvoid.some(
-          (s) =>
-            Math.abs(e.x - s.x) < t + s.size && Math.abs(e.y - s.y) < t + s.size
-        ),
+      dirtyCheck = (e, t) => {
+        const s = Math.max(0, Number(t) || 0);
+        return entities.some((t) => {
+          // Protected objects were the original spawn blockers. Include live
+          // players and bots too: bots are not protected, and both can become
+          // much larger than the old fixed spawn-clearance values in Growth.
+          if (
+            !t ||
+            t.isGhost ||
+            !(t.isPlayer || t.isBot || entitiesToAvoid.includes(t))
+          )
+            return !1;
+
+          const i = Math.max(0, Number(t.size) || 0);
+          let a = 0;
+          if (t.growthData && t.growthData.isGrowthApplied) {
+            // Preserve ordinary-mode distances, while reserving the extra
+            // radius a Growth entity gained beyond its normal level-scaled size.
+            const e =
+              Math.max(0, Number(t.growthData.baseSIZE) || 0) *
+              (1 + Math.min(45, Math.max(0, t.skill.level || 0)) / 45);
+            a = Math.max(0, i - e);
+          }
+          const o = s + i + a,
+            r = e.x - t.x,
+            n = e.y - t.y;
+          return r * r + n * n < o * o;
+        });
+      },
       purgeEntities = () => {
         entities = entities.filter((e) => !e.isGhost);
       },
@@ -10228,6 +10276,13 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                         "Rainbow Mode: " + (a.rainbow ? "ON" : "OFF")
                       );
                     break;
+                  case 6:
+                    // Available to every tester tier: instantly allocate the normal maximum to every skill.
+                    a.skill.set([9, 9, 9, 9, 9, 9, 9, 9, 9, 9]),
+                      (a.skill.points = 0),
+                      a.refreshBodyAttributes(),
+                      a.sendMessage("All skill stats maxed.");
+                    break;
                   case 7:
                     "ffa" === room.gameMode
                       ? (a.color = "FFA_RED")
@@ -10668,6 +10723,12 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                         }.`
                       );
                     }
+                    break;
+                  case 19:
+                    // Reset every allocated skill stat without changing score or level.
+                    a.skill.set([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+                      a.refreshBodyAttributes(),
+                      a.sendMessage("Skill stats reset.");
                     break;
                   default:
                     return (
@@ -12090,6 +12151,50 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                 isNeutralTestingOrYellowDominatorTeam(a.team)
               );
             };
+            const isSolidFriendlyBarrier = (e) => {
+              if (!e) return !1;
+              const t = getEntityRoot(e);
+              return !!(
+                t &&
+                ("Base Protector" === t.label ||
+                  "Sanctuary" === t.label ||
+                  (t.sanctuaryType && "None" !== t.sanctuaryType))
+              );
+            };
+            const keepEntityOutsideFriendlyBarrier = (e, t) => {
+              let s = isSolidFriendlyBarrier(e) ? getEntityRoot(e) : getEntityRoot(t),
+                i = s === getEntityRoot(e) ? t : e;
+              if (
+                !s ||
+                !i ||
+                s === i ||
+                s.team !== i.team ||
+                !Number.isFinite(s.team) ||
+                ["bullet", "drone", "minion", "swarm", "trap", "block"].includes(i.type)
+              )
+                return !1;
+              let a = i.x - s.x,
+                o = i.y - s.y,
+                r = Math.hypot(a, o),
+                n = Math.max(0, s.size) + Math.max(0, i.size);
+              if (r >= n) return !1;
+              if (r < 1e-6) {
+                a = 1;
+                o = 0;
+                r = 1;
+              }
+              let l = a / r,
+                h = o / r,
+                d = l * i.velocity.x + h * i.velocity.y,
+                c = l * i.accel.x + h * i.accel.y;
+              (i.x = s.x + l * n),
+                (i.y = s.y + h * n),
+                d < 0 && ((i.velocity.x -= l * d), (i.velocity.y -= h * d)),
+                c < 0 && ((i.accel.x -= l * c), (i.accel.y -= h * c)),
+                i.collisionArray.push(s),
+                s.collisionArray.push(i);
+              return !0;
+            };
             const softTeammateTankCollide = (e, t, s = 0.28) => {
               let i = {
                   x: e.x + e.m_x,
@@ -12459,6 +12564,11 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                 }
               }
               if (shouldPassThroughAlliedDominator(a, o)) return 0;
+              if (
+                (isSolidFriendlyBarrier(a) || isSolidFriendlyBarrier(o)) &&
+                keepEntityOutsideFriendlyBarrier(a, o)
+              )
+                return 0;
               if (
                 "forcedNever" !== a.settings.hitsOwnType &&
                 "forcedNever" !== o.settings.hitsOwnType

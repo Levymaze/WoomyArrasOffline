@@ -2391,7 +2391,10 @@
                                         this.update();
                                     }
                                 }
-								new Setting("theme", "Theme", "string", "classic", value => color = themes[value] || themes.normal, {
+								new Setting("theme", "Theme", "string", "classic", value => {
+                                    color = { ...(themes[value] || themes.normal) };
+                                    try { Object.assign(color, JSON.parse(localStorage.getItem("woomyThemeColors") || "{}")); } catch (error) {}
+                                }, {
                                     keys: Object.keys(themes),
                                     suffix: "Colors"
                                 });
@@ -2434,6 +2437,22 @@
                                     keys: ["Very Low (35%)", "Low (50%)", "Medium (75%)", "High (100%)"],
                                     suffix: ""
                                 });
+                                window.WoomyThemeEditor = {
+                                    palette: () => ({ ...color }),
+                                    setColor: (name, value) => {
+                                        if (!Object.prototype.hasOwnProperty.call(color, name) || !/^#[0-9a-f]{6}$/i.test(value)) return false;
+                                        let overrides = {};
+                                        try { overrides = JSON.parse(localStorage.getItem("woomyThemeColors") || "{}"); } catch (error) {}
+                                        overrides[name] = value;
+                                        localStorage.setItem("woomyThemeColors", JSON.stringify(overrides));
+                                        color[name] = value;
+                                        return true;
+                                    },
+                                    resetColors: () => {
+                                        localStorage.removeItem("woomyThemeColors");
+                                        color = { ...(themes[library.Theme.value] || themes.normal) };
+                                    }
+                                };
                                 /*new Setting("prediction", "Prediction", "string", "Smooth (Reccomended)", val => {
                                     config.prediction = {
                                         "Original (Old)": 0,
@@ -2805,7 +2824,8 @@
                                                     function physics(g) {
                                                         g.isUpdated = 1;
                                                         if (g.motion || g.position) {
-                                                            g.motion -= .2 * g.position;
+                                                            // Short recoil recovery keeps the projectile visually leaving the barrel immediately.
+                                                            g.motion = (g.motion - .45 * g.position) * .45;
                                                             g.position += g.motion;
                                                             if (g.position < 0) {
                                                                 g.position = 0;
@@ -2850,13 +2870,14 @@
                                                             }
                                                         },
                                                         getFade: function () {
-                                                            return state === "dying" || state === "killed" ? 1 - Math.min(1, (getNow() - time) / 360) : 1;
+                                                            // Keep the death fade and expansion without a color flash.
+                                                            return state === "dying" || state === "killed" ? 1 - Math.min(1, (getNow() - time) / 200) : 1;
                                                         },
                                                         getColor: function () {
                                                             return "#FFFFFF";
                                                         },
                                                         getBlend: function () {
-                                                            let o = state === "normal" || state === "dying" ? 0 : 1 - Math.min(1, (getNow() - time) / 80);
+                                                            let o = state === "normal" || state === "dying" || state === "killed" ? 0 : 1 - Math.min(1, (getNow() - time) / 200);
                                                             if (getNow() - time > 500 && state === "injured") state = "normal";
                                                             return o;
                                                         }
@@ -3055,11 +3076,15 @@
                                                                     health: Smoothbar(entity.health, 0.5, 5, 0.05),
                                                                     shield: Smoothbar(entity.shield, 0.5, 5, 0.05),
                                                                     size: 1,
+                                                                    spawnedAt: getNow(),
+                                                                    diedImmediately: false,
                                                                 };
                                                             }
                                                             entity.render.health.set(entity.health);
                                                             entity.render.shield.set(entity.shield);
                                                             if (entity.health <= 0 && entity.render && entity.render.status) {
+                                                                // Covers projectiles that are created directly inside a wall or enemy.
+                                                                entity.render.diedImmediately = isNew;
                                                                 entity.render.status.set("killed");
                                                             }
                                                             if (!isNew && entity.oldIndex !== entity.index) isNew = true;
@@ -3630,8 +3655,8 @@
                                                     // recoil_from: 0 keeps both decorative pieces synced to heavy-shot recoil.
                                                     setTankMockupGuns("bigMac", [
                                 { position: [38, 24, 1, 0, 0, 0, 0], draw_z: 3 },
-                                { position: [15, 29.95, 1.8, -10, 0, 0, 0], draw_z: 4, color: 16 },
-                                { position: [40, 55, 1, 5, 0, 0, 0], draw_z: 5, color: 16, recoil_from: 0 }
+                                { position: [19, 24.75, 2, -14.48, 0, 0, 0], draw_z: 4, color: 16},
+                                { position: [36, 50, 1, 5, 0, 0, 0], draw_z: 5, color: 16, recoil_from: 0 }
                                                     ]);
                                                     // Bigger Cheese UI barrels: main drone barrel + visual overlay barrel.
                                                     // recoil_from: 0 makes the overlay mimic the main barrel recoil in client rendering.
@@ -3660,7 +3685,7 @@
                                                     // Ultra Spawner minion UI starts identical to Top Banana minion UI.
                                                     setTankMockupGuns("ultraSpawnerChild", [
                                 { position: [4, 11, 1, 22, 0, 0, 0], draw_z: 4, recoil_from: 0 },
-                                { position: [30, 30, 1, 0, 0, 0, 0], draw_z: 5, recoil_from: 0 }
+                                { position: [33, 30, 1, 0, 0, 0, 0], draw_z: 5, recoil_from: 0 }
                                                     ]);
                                                     // Mega Spawner minion UI starts identical to Ultra Spawner minion UI.
                                                     setTankMockupGuns("megaSpawnerChild", [
@@ -3818,7 +3843,8 @@
                                             window.onbeforeunload = function () {
                                                 return 0;
                                             };
-                                            global.diedAt = global.playerKey.includes("_") ? 0 : Date.now();
+                                                                                        global.finalScoreTimestamp = Date.now();
+                                            global.diedAt = global.playerKey.includes("_") ? 0 : global.finalScoreTimestamp;
                                         }
                                             break;
                                         case "K": {
@@ -5949,8 +5975,9 @@
                                         let motion = compensation();
                                         if (deathFade) {
                                             if (!Number.isFinite(instance.render.deathx) || !Number.isFinite(instance.render.deathy)) {
-                                                instance.render.deathx = instance.render.x;
-                                                instance.render.deathy = instance.render.y;
+                                                const shortLivedProjectile = (getNow() - (instance.render.spawnedAt || 0) < 10 || instance.render.diedImmediately) && (instance.vx || instance.vy);
+                                                instance.render.deathx = instance.render.x - (shortLivedProjectile ? instance.vx * 8.5 : 0);
+instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy * 8.5 : 0);
                                             }
                                             instance.render.x = instance.render.deathx;
                                             instance.render.y = instance.render.deathy;
@@ -6930,15 +6957,16 @@
                                 drawText(global.deathSplash[global.deathSplashChoice], x, y - 80, 8, color.guiwhite, "center");
                                 drawText("Lv" + gui.skill.getLevel() + " " + mockups[gui.type].name, x - 170, y - 30, 24, color.guiwhite);
                                 drawText("Final Score: " + util.formatLargeNumber(Math.round(global.finalScore.get())), x - 170, y + 25, 50, color.guiwhite);
-                                drawText("\u231A Survived for " + util.formatTime(Math.round(global.finalLifetime.get())) + ".", x - 170, y + 55, 16, color.guiwhite);
-                                drawText(getKills(), x - 170, y + 77, 16, color.guiwhite);
-                                drawText(getDeath(), x - 170, y + 99, 16, color.guiwhite);
-                                if (global.finalTokenType) drawText("A token was used in this run (" + global.finalTokenType + ").", x - 170, y + 121, 16, color.guiwhite);
-                                drawText(delay > 0 ? "Respawn in " + delay + " second" + (delay === 1 ? "" : "s") + "." : "Press enter to respawn!", x, y + (global.finalTokenType ? 147 : 125), 16, color.guiwhite, "center");
+                                                                drawText("Died on: " + new Date(global.finalScoreTimestamp).toLocaleString(), x - 170, y + 52, 14, color.guiwhite);
+                                                               drawText("\u231A Survived for " + util.formatTime(Math.round(global.finalLifetime.get())) + ".", x - 170, y + 77, 16, color.guiwhite);
+                                drawText(getKills(), x - 170, y + 99, 16, color.guiwhite);
+                                drawText(getDeath(), x - 170, y + 121, 16, color.guiwhite);
+                                if (global.finalTokenType) drawText("A token was used in this run (" + global.finalTokenType + ").", x - 170, y + 143, 16, color.guiwhite);
+                                drawText(delay > 0 ? "Respawn in " + delay + " second" + (delay === 1 ? "" : "s") + "." : "Press enter to respawn!", x, y + (global.finalTokenType ? 169 : 147), 16, color.guiwhite, "center");
                                 const bw = 150,
                                     bh = 36,
                                     bx = x - bw / 2,
-                                    by = y + (global.finalTokenType ? 172 : 150);
+                                     by = y + (global.finalTokenType ? 194 : 172);
                                 global.deathBackButton = { x: bx, y: by, w: bw, h: bh };
                                 ctx.save();
                                 ctx.globalAlpha = 0.75;
@@ -7088,15 +7116,16 @@
                             KEY_LEVEL_UP: 78,
                             KEY_TESTBED: 191,
                             KEY_TESTBED_FIREFOX: 111,
-                            KEY_TESTBED_ALT: 192,
+                            // Hold Backquote with a developer command key.
+                            KEY_DEV_COMMAND: 192,
                             KEY_RESET_BASIC_TANK: 80,
-                            KEY_SUICIDE: 75,
+                            KEY_SUICIDE: 79,
                             KEY_MAX_STATS: 77,
-                            KEY_GODMODE: 186,
-                            KEY_GODMODE_2: 59,
+                            KEY_GODMODE: 73,
                             KEY_COLOR_CHANGE: 66,
                             KEY_SPAWN_SHAPES: 70,
-                            KEY_TELEPORT: 84,
+                            KEY_TELEPORT: 81,
+                            KEY_CHANGE_TEAM: 84,
                             KEY_PASSIVE_MODE: 88,
                             KEY_RAINBOW: 187,
                             KEY_RAINBOW_2: 61,
@@ -7106,9 +7135,8 @@
                             KEY_DEBUG: 76,
                             // Rebound so U can be used for dev-token score decrement.
                             KEY_CLASS_TREE: 219,
-                            KEY_REVERSE_MOUSE: 79,
-                            KEY_TELEPORT_MOUSE: 81,
-                            KEY_TIER_SWITCH_2: 221,
+                            KEY_REVERSE_MOUSE: 86,
+                            KEY_TIER_SWITCH_2: 85,
                             KEY_OVERRIDE_MULTIBOX: 86,
                             KEY_SUBMERGE: 190,
                             KEY_HYDRO: 188,
@@ -7116,10 +7144,11 @@
                             KEY_RESET_COLOR: 89,
                             KEY_CONTROL_DOM: 72,
                             KEY_TANK_JOURNEY: 220,
-                            KEY_KILL_WITH_MOUSE: 71,
+                            KEY_KILL_WITH_MOUSE: 75,
                             KEY_STEALTH: 74,
-                            KEY_SCORE_ENTITY_WITH_MOUSE: 73,
-                            KEY_SCORE_ENTITY_WITH_MOUSE_DEC: 85,
+                            KEY_SCORE_ENTITY_WITH_MOUSE: 190,
+                            KEY_SCORE_ENTITY_WITH_MOUSE_DEC: 188,
+                            KEY_SKILL_RESET: 83,
                             KEY_DRAG: 90,
                             screenWidth: 0,
                             screenHeight: 0,
@@ -7513,6 +7542,18 @@
                                 this.socket = global.socket;
                                 this.directions = [];
                                 this.maxStats = false;
+                                // User-edited non-developer binds are restored before input listeners are attached.
+                                try {
+                                    const savedBinds = JSON.parse(localStorage.getItem("woomyKeybinds") || "{}");
+                                    for (const [key, value] of Object.entries(savedBinds)) {
+                                        if (/^KEY_[A-Z0-9_]+$/.test(key) && Number.isInteger(value)) global[key] = value;
+                                    }
+                                } catch (error) { localStorage.removeItem("woomyKeybinds"); }
+                                window.WoomyKeybinds = {
+                                    set: (key, value) => {
+                                        if (/^KEY_[A-Z0-9_]+$/.test(key) && Number.isInteger(value)) global[key] = value;
+                                    }
+                                };
                                 let self = this;
                                 this.cv = document.getElementById("gameCanvas");
                                 this.cv.width = global.screenWidth;
@@ -7601,13 +7642,34 @@
                             }
                             keyboardDown(event) {
                                 if (!global.gameStart) return;
-                                if (event.keyCode === global.KEY_TELEPORT_MOUSE) {
-                                    this.parent.socket.talk("A", "teleport_mouse", 0);
+                                if (event.keyCode === global.KEY_DEV_COMMAND) {
+                                    this.devCommandHeld = true;
                                     event.preventDefault();
                                     return;
                                 }
-                                // Dev-token only: adjust FoV with +/-. Server enforces dev token permissions.
-                                if (window.__woomyHasDevToken && window.__woomyHasDevToken()) {
+                                if (this.devCommandHeld && window.__woomyHasTestPanelAccess && window.__woomyHasTestPanelAccess()) {
+                                    if (event.keyCode === global.KEY_SKILL_RESET) {
+                                        this.devSkillChordHeld = true;
+                                        event.preventDefault();
+                                        return;
+                                    }
+                                    if (event.keyCode === global.KEY_TESTBED || event.keyCode === global.KEY_TESTBED_FIREFOX) {
+                                        this.parent.socket.talk("T", 0);
+                                        event.preventDefault();
+                                        return;
+                                    }
+                                    if (this.devSkillChordHeld && event.keyCode === 77) {
+                                        this.parent.socket.talk("T", 6);
+                                        event.preventDefault();
+                                        return;
+                                    }
+                                    if (this.devSkillChordHeld && event.keyCode === 82 && window.__woomyHasDevToken && window.__woomyHasDevToken()) {
+                                        this.parent.socket.talk("B", 19);
+                                        event.preventDefault();
+                                        return;
+                                    }
+                                }
+                                if (this.devCommandHeld && window.__woomyHasDevToken && window.__woomyHasDevToken()) {
                                     const fovStep = 0.05;
                                     if (event.keyCode === global.KEY_RAINBOW || event.keyCode === global.KEY_RAINBOW_2) {
                                         this.parent.socket.talk("A", "fov_delta", fovStep);
@@ -7619,7 +7681,27 @@
                                         event.preventDefault();
                                         return;
                                     }
+                                    const command = {
+                                        [global.KEY_COLOR_CHANGE]: ["B", 0], [global.KEY_SPAWN_SHAPES]: ["B", 2],
+                                        [global.KEY_TELEPORT]: ["A", "teleport_mouse", 0], [global.KEY_CHANGE_TEAM]: ["B", 15],
+                                        [global.KEY_KILL_WITH_MOUSE]: ["B", 9], [global.KEY_STEALTH]: ["B", 10],
+                                        [global.KEY_SCORE_ENTITY_WITH_MOUSE]: ["B", 12], [global.KEY_SCORE_ENTITY_WITH_MOUSE_DEC]: ["B", 13],
+                                        [global.KEY_CONTROL_DOM]: ["B", 14], [global.KEY_DRAG]: ["B", 11],
+                                        [global.KEY_RESET_BASIC_TANK]: ["T", 2], [global.KEY_GODMODE]: ["B", 1],
+                                        [global.KEY_PASSIVE_MODE]: ["T", 4], [global.KEY_OVERRIDE_MULTIBOX]: ["B", 16],
+                                        [global.KEY_RESET_COLOR]: ["B", 18], [global.KEY_TANK_JOURNEY]: ["B", 8]
+                                    }[event.keyCode];
+                                    if (command) {
+                                        const repeatable = [global.KEY_SPAWN_SHAPES, global.KEY_SCORE_ENTITY_WITH_MOUSE, global.KEY_SCORE_ENTITY_WITH_MOUSE_DEC, global.KEY_CONTROL_DOM];
+                                        if (!event.repeat || repeatable.includes(event.keyCode)) {
+                                            this.parent.socket.talk(...command);
+                                            if (event.keyCode === global.KEY_OVERRIDE_MULTIBOX) this.mazeWallEditActive = true;
+                                        }
+                                        event.preventDefault();
+                                        return;
+                                    }
                                 }
+                                if (event.keyCode === global.KEY_TESTBED || event.keyCode === global.KEY_TESTBED_FIREFOX) return;
                                 switch (event.keyCode) {
                                     case global.KEY_ENTER:
                                         if (global.enterToRejoinQueue) {
@@ -7683,35 +7765,6 @@
                                         break;
                                     case global.KEY_LEVEL_UP:
                                         this.parent.socket.talk("L");
-                                        break;
-                                    // Beta-tester keys
-                                    case global.KEY_COLOR_CHANGE:
-                                        this.parent.socket.talk("B", 0);
-                                        break;
-                                    case global.KEY_SPAWN_SHAPES:
-                                        this.parent.socket.talk("B", 2);
-                                        break;
-                                    case global.KEY_TELEPORT:
-                                        this.parent.socket.talk("B", 15);
-                                        break;
-                                    case global.KEY_KILL_WITH_MOUSE:
-                                        this.parent.socket.talk("B", 9);
-                                        break;
-                                    case global.KEY_STEALTH:
-                                        this.parent.socket.talk("B", 10);
-                                        break;
-                                    case global.KEY_SCORE_ENTITY_WITH_MOUSE:
-                                        this.parent.socket.talk("B", 12);
-                                        break;
-                                    case global.KEY_SCORE_ENTITY_WITH_MOUSE_DEC:
-                                        this.parent.socket.talk("B", 13);
-                                        break;
-                                    case global.KEY_CONTROL_DOM:
-                                        // Dev tokens use H to heal the entity under the cursor (hold to repeat).
-                                        // Non-dev behavior (control Dominator/Mothership) remains below in the non-repeat block.
-                                        if (window.__woomyHasDevToken && window.__woomyHasDevToken() && !event.shiftKey) {
-                                            this.parent.socket.talk("B", 14);
-                                        }
                                         break;
                                 }
                                 if (global.canSkill) {
@@ -7777,9 +7830,6 @@
                                         case global.KEY_DEBUG:
                                             global.debug = true;
                                             break;
-                                        case global.KEY_DRAG:
-                                            this.parent.socket.talk("B", 11);
-                                            break;
                                         case global.KEY_CLASS_TREE:
                                             if (global.died) break;
                                             global.showTree = !global.showTree;
@@ -7788,48 +7838,27 @@
                                         // Beta-tester keys
                                         case global.KEY_TESTBED:
                                         case global.KEY_TESTBED_FIREFOX:
-                                        case global.KEY_TESTBED_ALT:
                                             this.parent.socket.talk("T", 0);
                                             break;
                                         case global.KEY_SUICIDE:
                                             this.parent.socket.talk("T", 1);
                                             break;
-                                        case global.KEY_RESET_BASIC_TANK:
-                                            this.parent.socket.talk("T", 2);
-                                            break;
-                                        case global.KEY_GODMODE:
-                                        case global.KEY_GODMODE_2:
-                                            this.parent.socket.talk("B", 1);
-                                            break;
-                                        case global.KEY_PASSIVE_MODE:
-                                            this.parent.socket.talk("T", 4);
-                                            break;
-                                        case global.KEY_RAINBOW:
-                                        case global.KEY_RAINBOW_2:
-                                            this.parent.socket.talk("T", 5);
-                                            break;
                                         case global.KEY_TIER_SWITCH_2:
                                             this.parent.socket.talk("X");
                                             break;
-                                        case global.KEY_OVERRIDE_MULTIBOX:
-                                            this.parent.socket.talk("B", 16);
-                                            break;
-                                        case global.KEY_RESET_COLOR:
-                                            if (window.__woomyHasDevToken && window.__woomyHasDevToken()) this.parent.socket.talk("B", 18);
-                                            else this.parent.socket.talk("T", 7);
-                                            break;
                                         case global.KEY_CONTROL_DOM:
-                                            if (window.__woomyHasDevToken && window.__woomyHasDevToken() && !event.shiftKey) break;
                                             this.parent.socket.talk("l");
-                                            break;
-                                        case global.KEY_TANK_JOURNEY:
-                                            this.parent.socket.talk("B", 8);
                                             break;
                                     }
                                 }
                             }
                             keyboardUp(event) {
                                 if (!global.gameStart) return;
+                                if (event.keyCode === global.KEY_DEV_COMMAND) {
+                                    this.devCommandHeld = false;
+                                    return;
+                                }
+                                if (event.keyCode === global.KEY_SKILL_RESET) this.devSkillChordHeld = false;
                                 switch (event.keyCode) {
                                     case global.KEY_UP_ARROW:
                                     case global.KEY_UP:
@@ -7863,7 +7892,10 @@
                                         global.debug = false;
                                         break;
                                     case global.KEY_OVERRIDE_MULTIBOX:
-                                        this.parent.socket.talk("B", 17);
+                                        if (this.mazeWallEditActive) {
+                                            this.parent.socket.talk("B", 17);
+                                            this.mazeWallEditActive = false;
+                                        }
                                         break;
                                 }
                             }
@@ -8102,12 +8134,72 @@
                                 key: "keyboardDown",
                                 value: function keyboardDown(event) {
                                     if (!global.gameStart) return;
-                                    if (event.keyCode === global.KEY_TIER_SWITCH_2) {
-                                        // Q: Teleport to cursor (developer token only, enforced server-side).
-                                        this.parent.socket.talk("A", "teleport_mouse", 0);
+                                    if (event.keyCode === global.KEY_DEV_COMMAND) {
+                                        this.devCommandHeld = true;
                                         event.preventDefault();
                                         return;
                                     }
+                                    if (this.devCommandHeld && window.__woomyHasTestPanelAccess && window.__woomyHasTestPanelAccess()) {
+                                        if (event.keyCode === global.KEY_SKILL_RESET) {
+                                            this.devSkillChordHeld = true;
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                        if (event.keyCode === global.KEY_TESTBED || event.keyCode === global.KEY_TESTBED_FIREFOX) {
+                                            this.parent.socket.talk("T", 0);
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                        if (this.devSkillChordHeld && event.keyCode === 77) {
+                                            this.parent.socket.talk("T", 6);
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                        if (this.devSkillChordHeld && event.keyCode === 82 && window.__woomyHasDevToken && window.__woomyHasDevToken()) {
+                                            this.parent.socket.talk("B", 19);
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                    }
+                                    if (this.devCommandHeld && window.__woomyHasDevToken && window.__woomyHasDevToken()) {
+                                        const fovStep = 0.05;
+                                        if (event.keyCode === global.KEY_RAINBOW || event.keyCode === global.KEY_RAINBOW_2) {
+                                            this.parent.socket.talk("A", "fov_delta", fovStep);
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                        if (event.keyCode === global.KEY_FOV_DECREASE || event.keyCode === global.KEY_FOV_DECREASE_FIREFOX) {
+                                            this.parent.socket.talk("A", "fov_delta", -fovStep);
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                        const command = {
+                                            [global.KEY_COLOR_CHANGE]: ["B", 0], [global.KEY_SPAWN_SHAPES]: ["B", 2],
+                                            [global.KEY_TELEPORT]: ["A", "teleport_mouse", 0], [global.KEY_CHANGE_TEAM]: ["B", 15],
+                                            [global.KEY_KILL_WITH_MOUSE]: ["B", 9], [global.KEY_STEALTH]: ["B", 10],
+                                            [global.KEY_SCORE_ENTITY_WITH_MOUSE]: ["B", 12], [global.KEY_SCORE_ENTITY_WITH_MOUSE_DEC]: ["B", 13],
+                                            [global.KEY_CONTROL_DOM]: ["B", 14], [global.KEY_DRAG]: ["B", 11],
+                                            [global.KEY_RESET_BASIC_TANK]: ["T", 2], [global.KEY_GODMODE]: ["B", 1],
+                                            [global.KEY_PASSIVE_MODE]: ["T", 4], [global.KEY_OVERRIDE_MULTIBOX]: ["B", 16],
+                                            [global.KEY_RESET_COLOR]: ["B", 18], [global.KEY_TANK_JOURNEY]: ["B", 8]
+                                        }[event.keyCode];
+                                        if (command) {
+                                            const repeatable = [global.KEY_SPAWN_SHAPES, global.KEY_SCORE_ENTITY_WITH_MOUSE, global.KEY_SCORE_ENTITY_WITH_MOUSE_DEC, global.KEY_CONTROL_DOM];
+                                            if (!event.repeat || repeatable.includes(event.keyCode)) {
+                                                this.parent.socket.talk(...command);
+                                                if (event.keyCode === global.KEY_OVERRIDE_MULTIBOX) this.mazeWallEditActive = true;
+                                            }
+                                            event.preventDefault();
+                                            return;
+                                        }
+                                    }
+                                    if (event.keyCode === global.KEY_TESTBED || event.keyCode === global.KEY_TESTBED_FIREFOX) return;
+                                    if (event.keyCode === global.KEY_REVERSE_MOUSE) {
+                                        if (!event.repeat) this.parent.socket.talk("t", 3);
+                                        event.preventDefault();
+                                        return;
+                                    }
+                                    if ([global.KEY_COLOR_CHANGE, global.KEY_SPAWN_SHAPES, global.KEY_TELEPORT, global.KEY_CHANGE_TEAM, global.KEY_KILL_WITH_MOUSE, global.KEY_STEALTH, global.KEY_SCORE_ENTITY_WITH_MOUSE, global.KEY_SCORE_ENTITY_WITH_MOUSE_DEC, global.KEY_DRAG, global.KEY_RESET_BASIC_TANK, global.KEY_GODMODE, global.KEY_PASSIVE_MODE, global.KEY_RESET_COLOR, global.KEY_SKILL_RESET, global.KEY_TANK_JOURNEY].includes(event.keyCode) || (event.keyCode === global.KEY_CONTROL_DOM && window.__woomyHasDevToken && window.__woomyHasDevToken())) return;
                                     switch (event.keyCode) {
                                         case global.KEY_ENTER:
                                             if (global.diedAt + 3e3 - Date.now() > 0 || (global.disconnected && global.gameStart)) return;
@@ -8290,6 +8382,11 @@
                                 key: "keyboardUp",
                                 value: function keyboardUp(event) {
                                     if (!global.gameStart) return;
+                                    if (event.keyCode === global.KEY_DEV_COMMAND) {
+                                        this.devCommandHeld = false;
+                                        return;
+                                    }
+                                    if (event.keyCode === global.KEY_SKILL_RESET) this.devSkillChordHeld = false;
                                     switch (event.keyCode) {
                                         case global.KEY_UP_ARROW:
                                         case global.KEY_UP:
@@ -8323,7 +8420,10 @@
                                             global.debug = false;
                                             break;
                                         case global.KEY_OVERRIDE_MULTIBOX:
-                                            this.parent.socket.talk("B", 17);
+                                            if (this.mazeWallEditActive) {
+                                                this.parent.socket.talk("B", 17);
+                                                this.mazeWallEditActive = false;
+                                            }
                                             break;
                                     }
                                 }

@@ -59,34 +59,40 @@ A large collection of testing utilities has been added for developers, hosts, an
 
 ---
 
-###  New Developer Keybinds
+### Developer Keybinds
 
 > Requires a valid Developer Token.
 
 | Key | Action |
 |------|---------|
-| `I` | Increase entity score |
-| `U` | Decrease entity score |
-| `H` | Fully heal an entity |
-| `Q` | Instant teleport with temporary immunity |
-| `]` | Cycle EK, Switcheroo, and other special tank tiers |
-| `+` | Increase field of view |
-| `-` | Decrease field of view |
-| `V` | Create walls |
-| `T` | Change teams |
+| `` ` + . `` | Increase entity score |
+| `` ` + , `` | Decrease entity score |
+| `` ` + H `` | Fully heal an entity |
+| `` ` + Q `` | Instant teleport with temporary immunity |
+| `U` | Cycle EK, Switcheroo, and other special tank tiers |
+| `` ` + + `` | Increase field of view |
+| `` ` + - `` | Decrease field of view |
+| `` ` + V `` | Create walls |
+| `` ` + T `` | Change teams |
+| `` ` + Y `` | Cycle team for entity under cursor |
+| `` ` + I `` | Toggle god mode / invulnerability |
+| `` ` + S `` | Reset all skill stats |
+| `` ` + \ `` | Cycle to the next tank |
 
 ### Previously existing Developer Keybinds
 
 | Key | Action |
 |------|---------|
-| `F` | Spawn squares |
-| `K` | Self destruct |
-| `Z` | Hold and drag entity |
-| `P` | Change own tank to basic |
-| `X` | Passive mode |
-| `J` | Invisibilty |
-| `B` | Change Colors |
-|  `  | Change to developer tank |
+| `` ` + F `` | Spawn squares |
+| `O` | Self destruct |
+| `` ` + Z `` | Hold and drag entity |
+| `` ` + P `` | Change own tank to basic |
+| `` ` + X `` | Passive mode |
+| `` ` + J `` | Invisibilty |
+| `` ` + B `` | Change Colors |
+| `/` | Change to developer tank |
+| `` ` + K `` | Kill entity under cursor |
+| `V` | Reverse tank |
 
 Additional developer shortcuts are also available.
 
