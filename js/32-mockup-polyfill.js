@@ -2522,7 +2522,9 @@
                                 }
                             };
                             util.retrieveFromLocalStorage("playerNameInput");
-                            util.retrieveFromLocalStorage("playerKeyInput");
+                            localStorage.removeItem("playerKeyInputValue");
+                            localStorage.removeItem("playerKeyInputChecked");
+                            localStorage.removeItem("playerKeyInput");
                             const gamemodeSelect = document.getElementById("gamemode");
                             const teamSelectButton = document.getElementById("teamSelectButton");
                             const gamemodeStorageKey = "woomyGamemode";
@@ -2610,7 +2612,7 @@
                                 window.__growthModePolyfill = selectedMode === "growth";
                                 if (!window.__woomyServerLoaded) {
                                     let scrpt = document.createElement("script")
-                                    scrpt.src = "./server.js?v=20260828a"
+                                    scrpt.src = "./server.js?v=20261217atlas"
                                     document.head.appendChild(scrpt)
                                     window.__woomyServerLoaded = true
                                 }
@@ -3971,7 +3973,6 @@
                             let playerNameInput = document.getElementById("playerNameInput"),
                                 playerKeyInput = document.getElementById("playerKeyInput");
                             util.submitToLocalStorage("playerNameInput");
-                            util.submitToLocalStorage("playerKeyInput");
                             global.playerName = player.name = playerNameInput.value.trim();
                             global.playerKey = playerKeyInput.value.replace(/(<([^>]+)>)/ig, "").substring(0, 64);
                             window.__woomyUpdateTestPanelAccess && window.__woomyUpdateTestPanelAccess();

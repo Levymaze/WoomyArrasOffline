@@ -442,23 +442,18 @@
                     document.body.appendChild(adminToggle);
                     // Test Panel should only be visible to Beta Tester or Developer tokens.
                     adminToggle.style.display = "none";
-                    const getPlayerKey = () => {
-                        let keyEl = document.getElementById("playerKeyInput");
-                        let key = (keyEl && typeof keyEl.value === "string") ? keyEl.value : (typeof localStorage.playerKeyInput === "string" ? localStorage.playerKeyInput : "");
-                        // In some modes the menu input isn't the source of truth; fall back to the in-game token.
-                        if (!key && typeof global !== "undefined" && global && typeof global.playerKey === "string") key = global.playerKey;
-                        return (key || "").trim();
-                    };
-                    const getTokenLevel = () => {
-                        try {
-                            let key = getPlayerKey();
-                            if (!key || !window.atlas || !window.atlas.a) return 0;
-                            if (window.atlas.b && key === window.atlas.b) return 3;
-                            let t = window.atlas.a.find(e => e && e[0] === key);
-                            return t ? (Number(t[1]) || 0) : 0;
-                        } catch (e) {
-                            return 0;
-                        }
+                    let tokenLevel = 0;
+                    let checkVersion = 0;
+                    const getTokenLevel = () => tokenLevel;
+                    const verifyPanelToken = async () => {
+                        const version = ++checkVersion;
+                        tokenLevel = 0;
+                        updateTestPanelAccess();
+                        const digest = await window.woomyTokenDigest(keyInput.value);
+                        if (version !== checkVersion || !digest) return;
+                        const entry = window.atlas.a.find(item => item[0] === digest);
+                        tokenLevel = digest === window.atlas.b ? 3 : Number(entry?.[1]) || 0;
+                        updateTestPanelAccess();
                     };
                     const hasTestPanelAccess = () => getTokenLevel() >= 1;
                     const hasDevToken = () => getTokenLevel() >= 3;
@@ -484,12 +479,11 @@
                     window.__woomyUpdateTestPanelAccess = updateTestPanelAccess;
                     let keyInput = document.getElementById("playerKeyInput");
                     if (keyInput) {
-                        keyInput.addEventListener("input", updateTestPanelAccess);
-                        keyInput.addEventListener("change", updateTestPanelAccess);
+                        keyInput.addEventListener("input", verifyPanelToken);
+                        keyInput.addEventListener("change", verifyPanelToken);
+                        if (keyInput.value) verifyPanelToken();
                     }
-                    window.addEventListener("storage", ev => {
-                        if (ev && ev.key === "playerKeyInput") updateTestPanelAccess();
-                    });
+
                     adminToggle.onclick = () => {
                         if (!hasTestPanelAccess()) return;
                         let hstyle = adminHolder.style;
