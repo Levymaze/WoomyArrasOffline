@@ -639,10 +639,8 @@
     <canvas id=gameCanvas tabindex=0></canvas>
   </div>
   <div id=mainMenu>
-    <div class="sky" aria-hidden="true">
-      <i class="tank blue"></i><i class="tank red"></i>
-      <i class="cube"></i><i class="triangle"></i><i class="pentagon"></i>
-    </div>
+    <div class="panorama" aria-hidden="true"></div>
+    <script defer src="js/menu-scenes.js"></script>
     <main class="lobby">
       <h1><span>Woomy</span> Arras <small>Offline</small></h1>
       <div class="launch">
@@ -714,7 +712,8 @@
     </dialog>
     <dialog id="more" aria-label="More options">
       <form method="dialog"><h2>More</h2><button aria-label="Close">×</button></form>
-      <label for="optAnimation">Menu animation</label>
+      <label class="sceneOption"><input type="checkbox" id="rotateScenes"> Rotate gameplay scenes</label>
+      <label for="optAnimation">Extra effects</label>
       <select id="optAnimation">
               <option value=snow>Snow
               <option value=fireworks>Fireworks
