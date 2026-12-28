@@ -2133,10 +2133,20 @@
                                         active = 0;
                                     return {
                                         set: function (x, y, w, h) {
-                                            region.x = x * global.ratio;
-                                            region.y = y * global.ratio;
-                                            region.w = w * global.ratio;
-                                            region.h = h * global.ratio;
+                                            // Mobile touches arrive in backing-buffer pixels. Capture the
+                                            // current HUD scale and origin, including zoom and carrier UI.
+                                            if (global.mobile) {
+                                                const transform = ctx.getTransform();
+                                                region.x = x * transform.a + transform.e;
+                                                region.y = y * transform.d + transform.f;
+                                                region.w = w * transform.a;
+                                                region.h = h * transform.d;
+                                            } else {
+                                                region.x = x * global.ratio;
+                                                region.y = y * global.ratio;
+                                                region.w = w * global.ratio;
+                                                region.h = h * global.ratio;
+                                            }
                                             active = 1;
                                         },
                                         check: function (target) {
@@ -5753,9 +5763,11 @@
                                 global.guiMouse.y >= y && global.guiMouse.y <= y + side;
                             let card = faces[slot];
                             const name = mockups[index]?.name || "?";
-                            if (!card || card.name !== name || card.side !== side || card.boost !== config.fontSizeBoost) {
+                            if (!card || card.name !== name || card.boost !== config.fontSizeBoost) {
                                 const canvas = document.createElement("canvas");
-                                const width = side + 10;
+                                // Use a fixed design size: mobile FOV interpolation changes side every frame.
+                                    const design = 100;
+                                    const width = design + 10;
                                 canvas.width = canvas.height = Math.min(256, Math.ceil(width * 2));
                                 const pen = canvas.getContext("2d");
                                 pen.scale(canvas.width / width, canvas.height / width);
@@ -5772,18 +5784,18 @@
                                         pen.stroke();
                                     }
                                 }
-                                box(0, 3, side, side, 12, hudInk);
-                                box(0, 0, side, side, 12, cardColors[slot % cardColors.length], true);
-                                box(8, 4, side - 16, 3, 2, "#ffffff99");
-                                box(4, side * .76, side - 8, side * .24 - 4, 7, "#fff9e9");
-                                pen.font = (side * .125 + config.fontSizeBoost) + "px Lilita, Ubuntu, sans-serif";
+                                box(0, 3, design, design, 12, hudInk);
+                                box(0, 0, design, design, 12, cardColors[slot % cardColors.length], true);
+                                box(8, 4, design - 16, 3, 2, "#ffffff99");
+                                box(4, design * .76, design - 8, design * .24 - 4, 7, "#fff9e9");
+                                pen.font = (design * .125 + config.fontSizeBoost) + "px Lilita, Ubuntu, sans-serif";
                                 pen.textAlign = "center";
                                 pen.textBaseline = "middle";
                                 pen.fillStyle = hudInk;
-                                pen.fillText(name, side / 2, side * .87, side - 16);
-                                card = faces[slot] = { canvas, name, side, boost: config.fontSizeBoost };
+                                pen.fillText(name, design / 2, design * .87, design - 16);
+                                card = faces[slot] = { canvas, name, boost: config.fontSizeBoost };
                             }
-                            ctx.drawImage(card.canvas, x - 5, y - 3, side + 10, side + 10);
+                            ctx.drawImage(card.canvas, x - side * .05, y - side * .03, side * 1.1, side * 1.1);
                             if (hovered) {
                                 ctx.strokeStyle = "#ffe458";
                                 ctx.lineWidth = 3;
@@ -6066,8 +6078,8 @@
                                 ctx.strokeRect(0, 0, w, h);
                                 ctx.globalAlpha = 1;
                                 drawText(text, w / 2, h / 2, 14, color.guiwhite, "center", true);
-                                global.clickables.mobileClicks.place(i, x, y, w, h);
                                 ctx.restore();
+                                global.clickables.mobileClicks.place(i, x, y, w, h);
                             }
                             return function (ratio) {
                                 let now = Date.now();
@@ -6287,6 +6299,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             }
                                         }
                                         const size = spacing * 2;
+                                        global.clickables.mobileClicks.hide();
                                         drawMobileButton(0, spacing, global.screenHeight - spacing - size, size, size, global.mobileOptions ? "X" : "+");
                                         if (global.mobileOptions) {
                                             const offX = spacing + (size * 2);
@@ -7092,7 +7105,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                     }
                                                     // Upgrade name
                                                     if (skillAmount !== skillMax && gui.points && (skillCap === skillMax || skillAmount !== skillCap)) {
-                                                        global.clickables.stat.place(9 - ticker, x * ratio, y * ratio, width * ratio, height * ratio);
+                                                        global.clickables.stat.place(9 - ticker, x, y, width, height);
                                                     }
                                                     if (skillNameBottom) {
                                                         drawText(skillNameBottom, x + width / 2, y + height * 0.55, height / 6, color.guiwhite, "center");
@@ -7798,10 +7811,9 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                             }
                             getTouchPosition(touch) {
                                 const rect = this.cv.getBoundingClientRect();
-                                // Use current render dimensions: mobile browser chrome and rotation can resize
-                                // the viewport before the canvas backing buffer is refreshed.
-                                const width = global.screenWidth || this.cv.width;
-                                const height = global.screenHeight || this.cv.height;
+                                // Map CSS coordinates into the same buffer as the rendered hitboxes.
+                                const width = this.cv.width;
+                                const height = this.cv.height;
                                 return {
                                     x: (touch.clientX - rect.left) * width / rect.width,
                                     y: (touch.clientY - rect.top) * height / rect.height
@@ -8230,22 +8242,19 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                 for (let touch of e.changedTouches) {
                                     let mpos = this.parent.getTouchPosition(touch);
                                     let id = touch.identifier;
-                                    // Upgrade/stat hitboxes are drawn in the mobile GUI's 1.4x coordinate
-                                    // space. Joysticks/mobile buttons use the unscaled canvas coordinates.
-                                    let uiMpos = { x: mpos.x * 1.4, y: mpos.y * 1.4 };
                                     let mobileClickIndex = global.clickables.mobileClicks.check(mpos);
                                     if (mobileClickIndex !== -1) {
                                         this.parent.handleMobileButton(mobileClickIndex);
                                         continue;
                                     }
-                                    let statIndex = global.clickables.stat.check(uiMpos);
+                                    let statIndex = global.clickables.stat.check(mpos);
                                     if (statIndex !== -1) this.parent.socket.talk('x', statIndex);
-                                    else if (global.clickables.skipUpgrades.check(uiMpos) !== -1) global.clearUpgrades();
+                                    else if (global.clickables.skipUpgrades.check(mpos) !== -1) global.clearUpgrades();
                                     else {
-                                        let index = global.clickables.carrier.check(uiMpos);
+                                        let index = global.clickables.carrier.check(mpos);
                                         if (index !== -1) {
                                             global.carrierUI.buttons[index].click();
-                                        } else if (index = global.clickables.upgrade.check(uiMpos), index !== -1) {
+                                        } else if (index = global.clickables.upgrade.check(mpos), index !== -1) {
                                             this.parent.socket.talk("U", index);
                                         } else {
                                             const radius = Math.min(this.parent.cv.width * 0.6, this.parent.cv.height * 0.12);
