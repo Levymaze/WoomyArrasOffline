@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">
+ <defs>
+  <g id="barrel" stroke="#203355" stroke-width="9" stroke-linejoin="round">
+   <rect x="74" y="-32" width="118" height="64" rx="9" fill="#96abc6"/>
+   <path d="M90-17h90" stroke="#e5f8ff" stroke-linecap="round"/>
+   <rect x="166" y="-39" width="35" height="78" rx="9" fill="#bacde1"/>
+  </g>
+  <g id="face" stroke="#203355" stroke-width="9" stroke-linecap="round">
+   <circle r="106" fill="currentColor"/>
+   <path d="M-94 12A95 95 0 0 0 94 12Q58 81 0 81T-94 12" fill="#232265" opacity=".2" stroke="none"/>
+   <path d="M-71-46Q-55-73-23-80M-6-82h2" stroke="white" opacity=".8" fill="none" stroke-width="12"/>
+   <g fill="#203355" stroke="none"><ellipse cx="-5" cy="-7" rx="10" ry="20"/><ellipse cx="55" cy="-7" rx="10" ry="20"/></g>
+   <path d="M11 17q14 18 28 0" fill="none"/>
+   <path d="M-29 16h10M68 16h9" stroke="#ff99ac" stroke-width="12"/>
+  </g>
+  <g id="dust" fill="white" stroke="#bcf4fc" stroke-width="5">
+   <path d="M0 0C-39 0-30-41-8-40C-26-86 50-92 50-44Q90-68 112 0Z"/><circle cx="-41" cy="-61" r="10"/>
+  </g>
+ </defs>
+ <g id="blue">
+  <ellipse cx="178" cy="344" rx="131" ry="16" fill="#288783" opacity=".4"/>
+  <use href="#dust" transform="translate(60 336)"/>
+  <g transform="translate(191 220) rotate(-12)" color="#38ccff">
+   <use href="#barrel" transform="rotate(-15)"/><use href="#face"/>
+  </g>
+  <g fill="#ffda4b" stroke="#203355" stroke-width="7" stroke-linejoin="round">
+   <path d="M87 114L49 65L94 77L100 29L131 66L163 34L158 92Z"/>
+  </g>
+ </g>
+ <g transform="translate(800 0) scale(-1 1)">
+  <ellipse cx="178" cy="344" rx="125" ry="16" fill="#288783" opacity=".4"/>
+  <use href="#dust" transform="translate(58 339) scale(.87)"/>
+  <g transform="translate(183 230) rotate(-12)" color="#ff737a">
+   <use href="#barrel" transform="rotate(-19) translate(0 -37)"/><use href="#barrel" transform="rotate(-19) translate(0 40)"/>
+   <use href="#face"/>
+   <path d="M-25-39l28 12M44-27l27-12" stroke="#203355" stroke-linecap="round" stroke-width="10"/>
+  </g>
+ </g>
+</svg>
