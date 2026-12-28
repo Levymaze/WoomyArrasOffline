@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 860" preserveAspectRatio="none">
+ <defs>
+  <path id="cloud" d="M0 60Q-4 28 36 30C42-24 122-17 128 25Q168 8 177 48Q210 48 212 70H12Q0 70 0 60"/>
+  <path id="grass" d="M0 0l-5-12 13 9 9-14-2 16 12-6-5 9" fill="#56bb79"/>
+  <g id="flower" fill="white"><ellipse rx="5" ry="13"/><ellipse rx="5" ry="13" transform="rotate(60)"/><ellipse rx="5" ry="13" transform="rotate(-60)"/><circle r="5" fill="#ffcb40"/></g>
+  <path id="shine" d="M0-21Q2-3 15 0Q2 3 0 21Q-2 3-15 0Q-2-3 0-21" fill="white"/>
+ </defs>
+ <g fill="white" opacity=".8">
+  <use href="#cloud" transform="translate(-75 90) scale(1.5)"/><use href="#cloud" transform="translate(1120 64) scale(.8)"/>
+  <use href="#cloud" transform="translate(1280 258) scale(1.45)"/><use href="#cloud" transform="translate(235 286) scale(.7)"/>
+  <use href="#shine" x="208" y="300"/><use href="#shine" x="1210" y="254"/><use href="#shine" x="350" y="90"/><use href="#shine" x="1080" y="411"/>
+  <path d="M0 493Q75 431 150 494Q210 408 328 466Q405 368 543 506H908Q1000 427 1085 496Q1170 398 1254 478Q1344 399 1440 454V860H0"/>
+ </g>
+ <path fill="#79dacc" d="M0 531Q144 436 418 607Q750 543 1000 620Q1300 421 1440 526V860H0"/>
+ <path fill="#5ecba0" d="M0 635Q166 535 500 653L919 638Q1280 490 1440 627V860H0"/>
+ <path fill="#95e778" stroke="#d9ff89" stroke-width="14" d="M-20 620Q150 565 456 704Q674 807 1020 691Q1300 584 1460 603V900H-20Z"/>
+ <path fill="#72d981" d="M0 765Q275 650 632 821Q1100 685 1440 724V860H0"/>
+ <use href="#grass" x="76" y="722"/><use href="#grass" x="447" y="760"/><use href="#grass" x="1085" y="799"/><use href="#grass" x="1290" y="723"/>
+ <use href="#flower" x="130" y="802"/><use href="#flower" x="166" y="785"/><use href="#flower" x="386" y="701"/><use href="#flower" x="1368" y="777"/><use href="#flower" x="990" y="732"/>
+</svg>

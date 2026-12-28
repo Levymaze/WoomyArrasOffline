@@ -1,0 +1,162 @@
+@font-face {
+  font-family: Lilita;
+  src: url(resources/lilita.woff2) format("woff2");
+  font-display: swap;
+}
+#mainMenu {
+  --ink: #203355;
+  --edge: 4px solid var(--ink);
+  color: var(--ink);
+}
+#mainMenu * { box-sizing: border-box; font-family: Lilita, Ubuntu, sans-serif; font-weight: normal }
+.sky {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: url(resources/arena.svg) center / 100% 100%, linear-gradient(#57cbff, #c3f6ff 63%);
+}
+.sky i { position: absolute }
+.tank {
+  width: min(31vw, 52vh);
+  aspect-ratio: 1;
+  bottom: 18%;
+  background: url(resources/tanks.svg) left / 200% auto;
+}
+.blue { left: 2% }
+.red { right: 2%; background-position: right }
+.cube, .triangle, .pentagon { width: clamp(26px, 4.5vw, 82px); aspect-ratio: 1 }
+.cube {
+  left: 20%; top: 21%; transform: rotate(-22deg);
+  background: #ffe45c; border: var(--edge); border-radius: 15%;
+  box-shadow: inset 0 -7px #ffb63c, inset 0 6px #fff99a;
+}
+.triangle, .pentagon { background: var(--ink) }
+.triangle { right: 16%; top: 21%; clip-path: polygon(50% 0,100% 90%,0 90%); transform: rotate(20deg) }
+.pentagon { right: 5%; top: 35%; clip-path: polygon(50% 0,100% 37%,81% 96%,19% 96%,0 37%); transform: rotate(-16deg) }
+.triangle::after, .pentagon::after { content: ""; position: absolute; inset: 12%; clip-path: inherit; background: #ff757a }
+.pentagon::after { inset: 9%; background: #9387ff }
+.lobby {
+  position: fixed; inset: 0; z-index: 20;
+  overflow: auto; display: flex; flex-direction: column; align-items: center;
+  padding: 46px 14px 22px;
+}
+.lobby > * { flex: none }
+.lobby h1 {
+  margin: auto 0 .55em;
+  font-size: min(12vw, 12vh, 116px);
+  line-height: 1; letter-spacing: -.035em;
+  transform: rotate(-4deg);
+  position: relative; color: #fff;
+  -webkit-text-stroke: .105em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 .075em var(--ink), 0 .11em var(--ink);
+}
+.lobby h1 span { color: #ffe458 }
+.lobby small {
+  position: absolute; right: 1%; top: 92%;
+  font-size: .29em; background: #ff676e; border: .12em solid var(--ink);
+  box-shadow: 0 .09em var(--ink); padding: .1em .45em .15em; border-radius: .35em;
+  transform: rotate(9deg); text-transform: uppercase; letter-spacing: .04em;
+  -webkit-text-stroke: 0; text-shadow: 0 2px #bf3148;
+}
+.launch, #mainMenu dialog, #infoPopup {
+  background: #fff9e9;
+  border: var(--edge); border-radius: 27px;
+  box-shadow: inset 0 -7px #ebdaba, 0 6px var(--ink), 0 13px #20406533;
+}
+.launch, .lobby nav { width: min(408px, 100%) }
+.launch { padding: 22px 26px 29px }
+#mainMenu label, #more h3 { display: block; font-size: 19px; margin: 0 0 5px 3px }
+#mainMenu :is(input,select,button) {
+  font-size: 18px; color: var(--ink); background: white;
+  border: 3px solid var(--ink); border-radius: 13px;
+  padding: 0 12px; min-height: 46px;
+}
+#mainMenu :is(input,select) { width: 100%; min-width: 0; box-shadow: inset 0 4px #e6eff6 }
+#mainMenu input::placeholder { color: #657692 }
+#playerNameInput { margin-bottom: 14px }
+.mode { display: flex; gap: 6px }
+#mainMenu #teamSelectButton { white-space: nowrap; background: #a6edff; font-size: 16px }
+#mainMenu :is(button,select,summary) { cursor: pointer }
+#access { margin: 4px 0 }
+#access summary { padding: 11px 3px; color: #425577 }
+#access input { margin-bottom: 12px }
+#mainMenu button { box-shadow: 0 3px var(--ink); transition: transform .12s }
+#mainMenu button:hover { transform: translateY(-2px); background-color: #ffed99 }
+#mainMenu button:active { transform: translateY(3px); box-shadow: none }
+#mainMenu #startButton {
+  width: 100%; min-height: 65px; font-size: 34px;
+  border: var(--edge); border-radius: 17px;
+  padding-bottom: 5px; background: #80ed69;
+  box-shadow: inset 0 -7px #40bc66, inset 0 5px #bafd91, 0 3px var(--ink);
+}
+#startButton span {
+  display: inline-block; width: .64em; height: .7em; vertical-align: -.02em;
+  background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%);
+}
+#startButton:hover { filter: brightness(1.06) }
+.lobby nav { display: flex; gap: 9px; margin: 23px 0 }
+#mainMenu nav button { flex: auto; white-space: nowrap; padding: 0 6px; background: #fff9e9 }
+.lobby footer { margin-bottom: auto; font-size: 16px }
+#mainMenu a { color: inherit }
+
+#mainMenu dialog {
+  width: min(480px, 94vw); max-height: 86dvh; padding: 20px;
+  margin: auto; color: var(--ink);
+}
+#mainMenu dialog::backdrop { background: #172d54aa }
+#mainMenu dialog form { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px }
+#mainMenu dialog form button { font-size: 28px; width: 46px }
+#mainMenu #updates { width: min(780px,94vw) }
+#patchNotesIFrame { width: 100%; height: 60dvh; background: #243554; border-radius: 12px }
+#more h3, .introductionContent :is(h4,p) { margin-top: 16px }
+#serverSelector { --selected-server-color: #147261; --unselected-server-color: #415377; cursor: pointer }
+.links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0 24px }
+.introductionContent li, #mainMenu .patchnoteTime { display: block; font: 15px/1.45 Ubuntu, sans-serif }
+#popupContainer { position: fixed; top: 0; right: 0; width: min(425px, 98vw) }
+#mainMenu #infoPopup { max-height: 90dvh; width: 96%; padding: 18px; color: var(--ink) }
+#infoPopup p { color: inherit; font-size: 20px; overflow-wrap: anywhere }
+#mainMenu #infoPopup-Body { font: 16px/1.35 Ubuntu,sans-serif; white-space: pre-line }
+#mainMenu #infoPopup button { margin: 8px 0; width: 100% }
+body:has(#mainMenu:not([style*="display: none"])) #settings-button {
+  background-color: #fff9e9; border: 3px solid #203355;
+  border-radius: 12px; box-shadow: 0 3px #203355; cursor: pointer;
+  width: 42px; height: 42px; opacity: 1;
+}
+@media (max-width: 900px) {
+  .tank { width: 25vw }
+  .blue { left: -3% }
+  .red { right: -3% }
+}
+@media (max-width: 710px) {
+  .lobby { padding-top: 62px }
+  .sky { background-size: 190% 100%, cover }
+  .tank { width: min(31vw, 16vh); bottom: 0 }
+  .blue { left: 0 }
+  .red { right: 0 }
+  .cube, .triangle, .pentagon { display: none }
+  .launch, .lobby nav { width: min(350px,100%) }
+  .launch { padding: 16px 16px 22px }
+  #mainMenu nav button { font-size: 16px }
+  .lobby footer { padding-bottom: 40px }
+}
+@media (max-height: 650px) {
+  .lobby { padding-block: 12px }
+  .lobby h1 { max-width: calc(100vw - 122px); white-space: nowrap }
+  .lobby h1 { font-size: min(10vw, 10vh, calc((100vw - 122px) / 5.7)); margin-bottom: .6em }
+  .launch { padding: 10px 16px 16px }
+  #playerNameInput { margin-bottom: 6px }
+  #access summary { padding-block: 7px }
+  #mainMenu #startButton { min-height: 52px; font-size: 27px }
+  .lobby nav { margin-block: 16px }
+  .lobby footer { padding-bottom: 10px }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+  .launch { width: min(520px,89vw); display: grid; grid-template-columns: 2fr 3fr; gap: 4px 10px }
+  .launch label { grid-row: 1 }
+  .launch > input, .mode { grid-row: 2; margin: 0 }
+  #access, #startButton { grid-column: span 2 }
+  .lobby footer { display: none }
+  .cube, .triangle, .pentagon { display: none }
+  .tank { width: 18vw; bottom: 0 }
+}
