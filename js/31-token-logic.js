@@ -14,81 +14,69 @@
                     document.getElementById("optionsResult").placeholder = "Your options have been restored to default";
                 });
                 window.initOptions = () => {
-                    let holder = document.createElement("div");
-                    document.body.appendChild(holder);
-                    holder.id = "optionsMenu";
-                    holder.style.display = "none";
-                    holder.style.width = 0;
-                    holder.style.height = 0;
-                    holder.style.opacity = 0;
-                    holder.innerHTML += `<center><h2>Settings</h2></center>`;
-                    let createInput = setting => {
-                        if (setting.dropDown.status) {
-                            let HTML = `<label for="Woomy_${setting.key}">${setting.name}:</label><select id="Woomy_${setting.key}" tabindex="-1" value="${setting.value}">`;
-                            for (let option of setting.dropDown.options) HTML += `<option value="${option}">${(option = option.split(""), option[0] = option[0].toUpperCase(), option = option.join(""), `${option} ${setting.dropDown.suffix}`)}</option>`;
-                            HTML += "</select><br/>";
-                            holder.innerHTML += HTML;
-                            document.getElementById(`Woomy_${setting.key}`).value = setting.value;
-                            return;
-                        }
-                        switch (setting.type) {
-                            case "boolean": {
-                                let HTML = `<label for="Woomy_${setting.key}">${setting.name}: </label><label class="checkbox-container"><input id="Woomy_${setting.key}" tabindex="-1" type="checkbox"${setting.value ? " checked" : ""}><span class="checkbox-indicator"></span></label></br>`;
-                                holder.innerHTML += HTML;
-                            } break;
-                            case "number": {
-                                let HTML = `<label for="Woomy_${setting.key}">${setting.name}: </label> <input id="Woomy_${setting.key}" tabindex="-1" class="optionInput" type="number" step="0.01" min="0" max="100" value="${setting.value}"></br>`;
-                                holder.innerHTML += HTML;
-                            } break;
-                            case "string": {
-                                let HTML = `<label for="Woomy_${setting.key}">${setting.name}: </label> <input id="Woomy_${setting.key}" tabindex="-1" class="optionInput" type="text" value="${setting.value}"></br>`;
-                                holder.innerHTML += HTML;
-                            } break;
-                        }
-                    };
-                    for (let _ in window.Woomy) {
-                        let setting = window.Woomy[_];
-                        createInput(setting);
-                    }
-                    // Split the existing settings into focused, persistent sections.
-                    const tabBar = document.createElement("div");
-                    tabBar.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;margin:8px 0";
+                    const dialog = document.createElement("dialog");
+                    dialog.id = "optionsMenu";
+                    dialog.setAttribute("aria-labelledby", "optionsTitle");
+                    dialog.innerHTML = `
+                        <header><h2 id="optionsTitle">Settings</h2><button type="button" aria-label="Close settings">×</button></header>
+                        <nav aria-label="Settings sections"></nav>
+                        <section class="optionsBody"></section>
+                        <footer>
+                            <div class="actions">
+                                <button id="saveOptions">Save & apply</button>
+                                <button id="resetOptions">Reset</button>
+                                <button id="exportOptions">Export</button>
+                                <button id="importOptions">Import</button>
+                            </div>
+                            <input type="text" spellcheck="false" aria-label="Settings import or export" placeholder="Paste settings here to import" id="optionsResult">
+                        </footer>`;
+                    document.body.appendChild(dialog);
+                    const holder = dialog.querySelector(".optionsBody");
+                    const tabBar = dialog.querySelector("nav");
                     const panels = {};
                     const makePanel = key => {
                         const panel = document.createElement("div");
                         panel.dataset.settingsTab = key;
-                        panel.style.cssText = "display:none";
                         panels[key] = panel;
                         holder.appendChild(panel);
                         return panel;
                     };
                     const themePanel = makePanel("theme"), keyPanel = makePanel("keys"), gamePanel = makePanel("game");
-                    const themeKeys = new Set(["theme", "shaders", "filter", "pointy", "miterText", "neon", "darkBorders", "glassMode", "inverseBorderColor", "noBorders", "tintedHealth", "coloredHealthBars", "shieldbars", "fontStrokeRatio", "borderChunk", "mininumBorderChunk", "barChunk", "deathExpandRatio", "fontSizeBoost"]);
-                    for (let name in window.Woomy) {
-                        const setting = window.Woomy[name];
-                        const control = document.getElementById(`Woomy_${setting.key}`);
-                        const label = holder.querySelector(`label[for="Woomy_${setting.key}"]`);
-                        if (!control || !label) continue;
-                        const destination = themeKeys.has(setting.key) ? themePanel : gamePanel;
-                        let node = label;
-                        while (node) {
-                            const next = node.nextSibling;
-                            destination.appendChild(node);
-                            if (node.nodeName === "BR") break;
-                            node = next;
+                    const themeKeys = new Set(["classicHud", "theme", "shaders", "filter", "pointy", "miterText", "neon", "darkBorders", "glassMode", "inverseBorderColor", "noBorders", "tintedHealth", "coloredHealthBars", "shieldbars", "fontStrokeRatio", "borderChunk", "mininumBorderChunk", "barChunk", "deathExpandRatio", "fontSizeBoost"]);
+                    for (const setting of Object.values(window.Woomy)) {
+                        const row = document.createElement("label");
+                        row.className = "optionRow";
+                        row.textContent = setting.name;
+                        const dropdown = setting.dropDown.status;
+                        const input = document.createElement(dropdown ? "select" : "input");
+                        input.id = "Woomy_" + setting.key;
+                        row.htmlFor = input.id;
+                        if (dropdown) {
+                            for (const value of setting.dropDown.options) {
+                                const text = value.charAt(0).toUpperCase() + value.slice(1);
+                                input.add(new Option((text + " " + setting.dropDown.suffix).trim(), value));
+                            }
+                        } else if (setting.type === "boolean") {
+                            input.type = "checkbox";
+                            input.checked = setting.value;
+                        } else if (setting.type === "number") {
+                            Object.assign(input, {type: "number", step: "0.01", min: "0", max: "100"});
                         }
+                        if (input.type !== "checkbox") input.value = setting.value;
+                        row.appendChild(input);
+                        (themeKeys.has(setting.key) ? themePanel : gamePanel).appendChild(row);
                     }
                     const tabs = [["game", "Game"], ["keys", "Keybinds"], ["theme", "Theme & Colors"]];
                     const showTab = tab => {
-                        for (const [key] of tabs) panels[key].style.display = key === tab ? "block" : "none";
-                        tabBar.querySelectorAll("button").forEach(button => button.style.opacity = button.dataset.tab === tab ? "1" : ".6");
+                        holder.scrollTop = 0;
+                    for (const [key] of tabs) panels[key].hidden = key !== tab;
+                    tabBar.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", button.dataset.tab === tab));
                     };
                     for (const [key, title] of tabs) {
                         const button = document.createElement("button");
                         button.type = "button"; button.dataset.tab = key; button.textContent = title;
                         button.onclick = () => showTab(key); tabBar.appendChild(button);
                     }
-                    holder.querySelector("center").after(tabBar);
                     const keyDefaults = {
                         KEY_LEFT: 65, KEY_UP: 87, KEY_RIGHT: 68, KEY_DOWN: 83, KEY_LEFT_ARROW: 37, KEY_UP_ARROW: 38, KEY_RIGHT_ARROW: 39, KEY_DOWN_ARROW: 40,
                         KEY_AUTO_SPIN: 67, KEY_AUTO_FIRE: 69, KEY_OVER_RIDE: 82,
@@ -105,9 +93,20 @@
                         const row = document.createElement("div");
                         const button = document.createElement("button");
                         button.type = "button"; button.dataset.keybind = key; button.textContent = displayKey(savedBinds[key] || keyDefaults[key]);
-                        button.onclick = () => { button.textContent = "Press a key…"; button.focus(); };
+                        button.onclick = () => {
+                            button.textContent = "Press a key…";
+                            button.dataset.listening = "true";
+                            button.focus();
+                        };
+                        button.onblur = () => {
+                            delete button.dataset.listening;
+                            button.textContent = displayKey(savedBinds[key] || keyDefaults[key]);
+                        };
                         button.onkeydown = event => {
-                            event.preventDefault(); event.stopPropagation();
+                            if (!button.dataset.listening || event.key === "Tab") return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            delete button.dataset.listening;
                             if (event.key === "Escape") return void (button.textContent = displayKey(savedBinds[key] || keyDefaults[key]));
                             const code = event.which || event.keyCode;
                             if (!code || code === 192) return;
@@ -149,44 +148,27 @@
                         });
                     };
                     showTab("game");
-                    holder.insertAdjacentHTML("beforeend", `<button id="saveOptions">Save & Apply Options</button><button id="resetOptions">Reset Options</button><br><button id="exportOptions">Export Options</button><button id="importOptions">Import Options</button><br><input type="text" autofocus tabindex="0" spellcheck="false" placeholder="..." id="optionsResult"/>`);
-                    document.body.appendChild(holder);
-                    document.getElementById("Woomy_theme").value = Woomy["Theme"].value;
-                    document.getElementById("Woomy_shaders").value = Woomy["Shader Casting"].value;
-                    document.getElementById("Woomy_filter").value = Woomy["Filters"].value;
-                    document.getElementById("Woomy_resolutionScale").value = Woomy["Resolution"].value;
-                    let toggle = document.createElement("div");
+                    const toggle = document.createElement("button");
                     toggle.id = "settings-button";
-                    //if (!/Android|webOS|iPhone|iPad|iPod|BlackBerry|android|mobi/i.test(navigator.userAgent)) {
+                    toggle.setAttribute("aria-label", "Settings");
+                    toggle.title = "Settings";
+                    toggle.setAttribute("aria-haspopup", "dialog");
                     document.body.appendChild(toggle);
-                    //}
                     toggle.onclick = () => {
-                        let hstyle = holder.style;
-                        let waitTime = Number(window.getComputedStyle(document.body).getPropertyValue("--transition-time").replace(/[^\d]/g, '')) * 10;
-                        if (hstyle.display == "none") {
-                            hstyle.display = "block";
-                            setTimeout(() => {
-                                hstyle.width = "25%";
-                                hstyle.height = "50%";
-                                hstyle.opacity = 1;
-                            });
-                        } else {
-                            hstyle.width = 0;
-                            hstyle.height = 0;
-                            hstyle.opacity = 0;
-                            setTimeout(() => {
-                                hstyle.display = "none"
-                            }, waitTime);
-                        }
+                        adminHolder.style.display = "none";
+                        adminEnterSpawnArmed = false;
+                        dialog.showModal();
                     };
+                    dialog.querySelector("header button").onclick = () => dialog.close();
+                    dialog.addEventListener("close", () => {
+                        if (document.getElementById("mainMenu").style.display === "none") document.getElementById("gameCanvas").focus();
+                    });
+                    dialog.addEventListener("keydown", event => event.stopPropagation());
                     let adminHolder = document.createElement("div");
                     document.body.appendChild(adminHolder);
                     adminHolder.id = "adminMenu";
                     adminHolder.style.display = "none";
-                    adminHolder.style.width = 0;
-                    adminHolder.style.height = 0;
-                    adminHolder.style.opacity = 0;
-                    adminHolder.innerHTML += `<center><h2>Test Panel</h2></center>`;
+                    adminHolder.innerHTML = '<header><h2>Test panel</h2><button type="button" aria-label="Close test panel">×</button></header>';
                     adminHolder.innerHTML += `<div class="test-panel-section"><p class="test-panel-title">Testing Actions</p><p class="test-panel-note">Edits apply to your current tank. Score changes are capped at 100,000,000 server-side.</p><label>Score Delta (+/-): </label><input id="Woomy_AdminScoreDelta" tabindex="-1" type="number" step="1" min="-100000000" max="100000000" value="1000"></br><button id="Woomy_AdminApplyScoreDelta">Apply Score Delta</button></br><label>Set Score: </label><input id="Woomy_AdminSetScore" tabindex="-1" type="number" step="1" min="0" max="100000000" value="0"></br><button id="Woomy_AdminApplySetScore">Set Score</button></br><p class="test-panel-note">Skill points are separate from score. Use these to test builds quickly.</p><label>Skill Point Delta (+/-): </label><input id="Woomy_AdminPointsDelta" tabindex="-1" type="number" step="1" value="1"></br><button id="Woomy_AdminApplyPointsDelta">Apply Skill Delta</button></br><label>Set Skill Points: </label><input id="Woomy_AdminSetPoints" tabindex="-1" type="number" step="1" value="0"></br><button id="Woomy_AdminApplySetPoints">Set Skill Points</button></br></div>`;
                     const adminBossOptionGroups = [{
                         label: null,
@@ -437,7 +419,9 @@
                         : `<option value="egg">Egg</option>`;
                     adminHolder.innerHTML += `<div class="test-panel-section"><p class="test-panel-title">World Edit</p><p class="test-panel-note">Adjusts map population limits. Lowering values will remove extras immediately; increasing values allows more to spawn over time. Bots are capped at 50; polygons and obstacles are capped server-side.</p><label>Boss Type: </label><select id="Woomy_AdminBossType" tabindex="-1">${bossSelectOptionsHtml}</select></br><button id="Woomy_AdminSpawnBoss">Spawn Selected Boss</button></br><label>Shape Type: </label><select id="Woomy_AdminShapeType" tabindex="-1">${shapeSelectOptionsHtml}</select></br><button id="Woomy_AdminSpawnShape">Spawn Selected Shape</button></br><label>Bot Delta (+/-): </label><input id="Woomy_AdminBotsDelta" tabindex="-1" type="number" step="1" min="-50" max="50" value="1"></br><button id="Woomy_AdminApplyBotsDelta">Apply Bot Delta</button></br><label>Set Bots: </label><input id="Woomy_AdminSetBots" tabindex="-1" type="number" step="1" min="0" max="50" value="0"></br><button id="Woomy_AdminApplySetBots">Set Bots</button></br><label>Polygon Delta (+/-): </label><input id="Woomy_AdminPolysDelta" tabindex="-1" type="number" step="1" min="-2000" max="2000" value="10"></br><button id="Woomy_AdminApplyPolysDelta">Apply Polygon Delta</button></br><label>Set Polygons: </label><input id="Woomy_AdminSetPolys" tabindex="-1" type="number" step="1" min="0" max="2000" value="0"></br><button id="Woomy_AdminApplySetPolys">Set Polygons</button></br><label>Reduce Obstacles: </label><input id="Woomy_AdminSetObstacles" tabindex="-1" type="number" step="1" min="0" max="2000" value="0"></br><button id="Woomy_AdminApplySetObstacles">Set Obstacles</button></div>`;
                     adminHolder.innerHTML += `<div class="test-panel-section"><p class="test-panel-title">Developer Token Keybinds</p><p class="test-panel-note">Hold \` with developer commands. O, U, and V are standalone.</p><ul class="test-panel-shortcuts"><li>\` + / - Switch to Developer tank</li><li>\` + F - Summon square; hold to spawn more</li><li>\` + K - Kill entity under cursor</li><li>\` + B - Change tank color</li><li>\` + T - Copy team/color from entity under cursor</li><li>\` + Y - Cycle team for entity under cursor</li><li>\` + V - Maze wall tool</li><li>\` + X - Passive mode toggle</li><li>\` + J - Stealth mode toggle</li><li>\` + I - Godmode toggle</li><li>\` + P - Change to Basic; also resets score</li><li>O - Self-destruct</li><li>\` + Q - Teleport to cursor</li><li>\` + Z - Pick up or drop nearby entities</li><li>\` + . / \` + , - Add / remove 100,000 score under cursor</li><li>\` + H - Fully heal entity under cursor</li><li>\` + S + R - Reset all skill stats (Developer)</li><li>\` + S + M - Max all skill stats (Developer/Beta Tester)</li><li>\` + + - Increase FoV; \` + - - Decrease FoV</li><li>U - Cycle special tank tiers</li><li>V - Reverse tank</li></ul></div>`;
-                    let adminToggle = document.createElement("div");
+                    let adminToggle = document.createElement("button");
+                    adminToggle.setAttribute("aria-label", "Test panel");
+                    adminToggle.title = "Test panel";
                     adminToggle.id = "admin-button";
                     document.body.appendChild(adminToggle);
                     // Test Panel should only be visible to Beta Tester or Developer tokens.
@@ -464,9 +448,6 @@
                         adminToggle.style.display = allowed ? "block" : "none";
                         if (!allowed) {
                             // Force-close the panel if access is removed/invalidated.
-                            adminHolder.style.width = 0;
-                            adminHolder.style.height = 0;
-                            adminHolder.style.opacity = 0;
                             adminHolder.style.display = "none";
                             adminEnterSpawnArmed = false;
                         }
@@ -486,24 +467,11 @@
 
                     adminToggle.onclick = () => {
                         if (!hasTestPanelAccess()) return;
-                        let hstyle = adminHolder.style;
-                        let waitTime = Number(window.getComputedStyle(document.body).getPropertyValue("--transition-time").replace(/[^\d]/g, '')) * 10;
-                        if (hstyle.display == "none") {
-                            hstyle.display = "block";
-                            setTimeout(() => {
-                                hstyle.width = "28%";
-                                hstyle.height = "58%";
-                                hstyle.opacity = 1;
-                            });
-                        } else {
-                            hstyle.width = 0;
-                            hstyle.height = 0;
-                            hstyle.opacity = 0;
-                            setTimeout(() => {
-                                hstyle.display = "none"
-                            }, waitTime);
-                        }
-                    };
+                        const open = adminHolder.style.display === "none";
+                        adminHolder.style.display = open ? "block" : "none";
+                        if (!open) adminEnterSpawnArmed = false;
+                        };
+                        adminHolder.querySelector("header button").onclick = () => adminToggle.click();
                     const sendAdminPacket = (op, value) => {
                         let sock = null;
                         if (window.module && window.module.exports && window.module.exports.socket) sock = window.module.exports.socket;
@@ -586,7 +554,7 @@
                     }
                     inportButton.onclick = () => {
                         let input = resultField.value;
-                        if (input.value == "") respond("Paste your settings here!");
+                        if (!input.trim()) return respond("Paste settings here first");
                         switch (input) {
                             case "Pixel Mode":
                                 respond("Pixel Mode has been added.");
@@ -597,7 +565,7 @@
                             default: {
                                 try {
                                     input = JSON.parse(input);
-                                    if (input instanceof Array || (!typeof input === "object")) throw ("Not an object");
+                                    if (!input || Array.isArray(input) || typeof input !== "object") throw ("Not an object");
                                     for (let _ in window.Woomy) {
                                         let setting = window.Woomy[_];
                                         if (input[setting.name] == null) continue;
@@ -636,7 +604,7 @@
                                         });
                                     }
                                     console.log("Settings " + resultField.value + " imported.")
-                                    respond("Options have been succsesfully imported");
+                                    respond("Options have been successfully imported");
                                 } catch (error) {
                                     respond("Failed to parse the provided options");
                                     console.warn('Failed to load "' + input + '" because ' + `${error}`);
@@ -649,7 +617,7 @@
                         for (let key of Object.keys(window.Woomy)) out[key] = window.Woomy[key].value;
                         try { out.__woomyKeybinds = JSON.parse(localStorage.getItem("woomyKeybinds") || "{}"); } catch (error) { out.__woomyKeybinds = {}; }
                         try { out.__woomyThemeColors = JSON.parse(localStorage.getItem("woomyThemeColors") || "{}"); } catch (error) { out.__woomyThemeColors = {}; }
-                        navigator.clipboard.writeText(JSON.stringify(out));
+                        navigator.clipboard?.writeText(JSON.stringify(out)).catch(() => resultField.select());
                         console.log("Exported settings.");
                         respond(JSON.stringify(out), true);
                     }
@@ -667,7 +635,7 @@
                     resultField.addEventListener("keydown", event => {
                         if (event.key == "Enter") inportButton.click();
                     })
-                    window.setTimeout(() => resetButton.onclick = window.resetOptions, 1000);
+                    resetButton.onclick = () => window.resetOptions(false);
                     if (!localStorage.hasLoadedBefore) {
                         console.log("First time, loading default settings...")
                         window.resetOptions(true);

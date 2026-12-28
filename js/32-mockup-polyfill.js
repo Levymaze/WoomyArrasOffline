@@ -1947,6 +1947,89 @@
                         /*util.pullJSON(`mockups${prefix}`).then(function(data) {
                             return mockups = data;
                         });*/
+                        // The HUD only rotates whole previews. Render each model once, then rotate
+                        // its bitmap around the mockup's visual center, not the tank's body.
+                        const hudPreviews = new Map();
+                        // Sheets contain only geometry, indexed by the same IDs as gui.upgrades.
+                        // Resolve the current palette once, then rasterize once for cheap rotation.
+                        const sheets = new Map();
+                        function loadSymbol(index) {
+                            const group = index >> 9;
+                            if (!sheets.has(group)) {
+                                const request = fetch("resources/upgrades/" + group + ".svg")
+                                    .then(response => {
+                                        if (!response.ok) throw Error(response.status);
+                                        return response.text();
+                                    }).catch(() => "");
+                                sheets.set(group, request);
+                            }
+                            return sheets.get(group).then(sheet => {
+                                const start = sheet.indexOf('<symbol id="t' + index + '" ');
+                                if (start === -1) return null;
+                                return sheet.slice(sheet.indexOf(">", start) + 1, sheet.indexOf("</symbol>", start));
+                            });
+                        }
+
+                        async function prepareCard(tile, index, team) {
+                            const body = await loadSymbol(index);
+                            if (!body) return false;
+                            const paths = body.replace(/var\(--([FS])(team|\d+), #839bb0\)/g, (_, paint, id) => {
+                                const base = getColor(id === "team" ? team : Number(id));
+                                const shade = (paint === "S") !== !!config.neon ? getColorDark(base) : base;
+                                return String(shade).replace(/["<>&]/g, "");
+                            });
+                            const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 96 96" ' +
+                                'paint-order="stroke fill" stroke-linejoin="round" stroke-width="' +
+                                Math.max(config.mininumBorderChunk, config.borderChunk) + '">' + paths + '</svg>';
+                            const image = new Image();
+                            image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+                            await image.decode();
+                            const canvas = document.createElement("canvas");
+                            canvas.width = canvas.height = 192;
+                            canvas.getContext("2d").drawImage(image, 0, 0);
+                            tile.canvas = canvas;
+                            return true;
+                        }
+
+                        function renderFallback(tile, index, team, small) {
+                            const picture = getEntityImageFromMockup(index, team);
+                            const position = tile.model.position;
+                            const scale = tile.diameter / (position.axis || 3);
+                            const canvas = document.createElement("canvas");
+                            canvas.width = canvas.height = small ? 72 : 192;
+                            const brush = canvas.getContext("2d");
+                            brush.scale(canvas.width / tile.side, canvas.height / tile.side);
+                            brush.lineCap = brush.lineJoin = "round";
+                            const ratio = small ? 1 / scale : 1;
+                            drawEntity(tile.side / 2 - scale * (position.middle?.x || 0), tile.side / 2,
+                                picture, ratio, 1, scale / (picture.size * ratio), 0, true, brush);
+                            tile.canvas = canvas;
+                        }
+
+                        function drawPreview(index, team, x, y, diameter, rotation, small = false) {
+                            const model = mockups[index];
+                            if (!model) return;
+                            const key = index + ":" + team + (small ? ":mini" : ":card");
+                            let tile = hudPreviews.get(key);
+                            if (!tile || tile.model !== model) {
+                                tile = { model, diameter, side: diameter * 1.6 };
+                                // Keep the visible tree resident during a pan, even with many branches.
+                                if (hudPreviews.size >= (global.showTree ? 640 : 128)) hudPreviews.delete(hudPreviews.keys().next().value);
+                                hudPreviews.set(key, tile);
+                                if (small) renderFallback(tile, index, team, true);
+                                else prepareCard(tile, index, team).catch(() => false).then(ok => {
+                                    if (!ok && hudPreviews.get(key) === tile) renderFallback(tile, index, team, false);
+                                });
+                            }
+                            if (!tile.canvas) return;
+                            const side = diameter * 1.6;
+                            ctx.save();
+                            ctx.translate(x, y);
+                            ctx.rotate(rotation);
+                            ctx.drawImage(tile.canvas, -side / 2, -side / 2, side, side);
+                            ctx.restore();
+                        }
+
                         function getEntityImageFromMockup(index, color) {
                             let mockup = mockups[index];
                             if (!mockup) {
@@ -2051,10 +2134,20 @@
                                         active = 0;
                                     return {
                                         set: function (x, y, w, h) {
-                                            region.x = x * global.ratio;
-                                            region.y = y * global.ratio;
-                                            region.w = w * global.ratio;
-                                            region.h = h * global.ratio;
+                                            // Mobile touches arrive in backing-buffer pixels. Capture the
+                                            // current HUD scale and origin, including zoom and carrier UI.
+                                            if (global.mobile) {
+                                                const transform = ctx.getTransform();
+                                                region.x = x * transform.a + transform.e;
+                                                region.y = y * transform.d + transform.f;
+                                                region.w = w * transform.a;
+                                                region.h = h * transform.d;
+                                            } else {
+                                                region.x = x * global.ratio;
+                                                region.y = y * global.ratio;
+                                                region.w = w * global.ratio;
+                                                region.h = h * global.ratio;
+                                            }
                                             active = 1;
                                         },
                                         check: function (target) {
@@ -2261,8 +2354,8 @@
                                         let ref = mockups[entry.index];
                                         return {
                                             id: entry.id,
-                                            image: getEntityImageFromMockup(entry.index, entry.color),
-                                            position: ref.position,
+                                            index: entry.index,
+                                            team: entry.color,
                                             barColor: getColor(entry.barColor),
                                             label: entry.name ? entry.name + " - " + ref.name : ref.name,
                                             score: lerp(old.score, entry.score, .005),
@@ -2374,6 +2467,7 @@
                                         this.set(valid ? JSON.parse(value) : this.default);
                                     }
                                     update() {
+                                        if (config[this.key] !== this.value) hudPreviews.clear();
                                         config[this.key] = this.value;
                                         localStorage.setItem(this.getStorageName(), JSON.stringify(this.value));
                                     }
@@ -2421,6 +2515,7 @@
                                 new Setting("shieldbars", "Split Health Bars", "boolean", false);
                                 new Setting("fancyAnimations", "Fancy Animations", "boolean", true, () => global.gameStart && resizeEvent());
                                 new Setting("useFourRows", "Four Upgrade Rows", "boolean", false);
+                                new Setting("classicHud", "Classic HUD", "boolean", false);
                                 new Setting("roundUpgrades", "Round Upgrades", "boolean", false);
                                 new Setting("disableMessages", "Disable Messages", "boolean", false);
                                 new Setting("centerTank", "Center Tank", "boolean", false);
@@ -2445,11 +2540,13 @@
                                         try { overrides = JSON.parse(localStorage.getItem("woomyThemeColors") || "{}"); } catch (error) {}
                                         overrides[name] = value;
                                         localStorage.setItem("woomyThemeColors", JSON.stringify(overrides));
+                                        hudPreviews.clear();
                                         color[name] = value;
                                         return true;
                                     },
                                     resetColors: () => {
                                         localStorage.removeItem("woomyThemeColors");
+                                        hudPreviews.clear();
                                         color = { ...(themes[library.Theme.value] || themes.normal) };
                                     }
                                 };
@@ -5642,6 +5739,83 @@
                             };
                         }();
 
+                        const hudInk = "#101c27", hudWhite = "#f4f9ff", hudAccent = "#53d6fa";
+                        const cardColors = ["#b3d9e5", "#ced2b2", "#acdac9", "#e4bcbc", "#c8c5df", "#b6d4d7"];
+
+                        function hudLabel(text, x, y, size, width, fill, outline = hudInk, font = "Ubuntu, sans-serif") {
+                            ctx.font = "bold " + (size + config.fontSizeBoost) + "px " + font;
+                            ctx.textAlign = "center";
+                            ctx.textBaseline = "middle";
+                            ctx.lineJoin = "round";
+                            ctx.fillStyle = fill;
+                            if (outline) {
+                                ctx.strokeStyle = outline;
+                                ctx.lineWidth = 2.5;
+                                ctx.strokeText(text, x, y, width);
+                            }
+                            ctx.fillText(text, x, y, width);
+                        }
+
+                        // Static card faces and captions are painted once per slot, not once per frame.
+                        const faces = [];
+                        function drawUpgradeCard(index, slot, x, y, side, spin) {
+                            const hovered = !global.mobile && !global.died && !global.disconnected &&
+                                global.guiMouse.x >= x && global.guiMouse.x <= x + side &&
+                                global.guiMouse.y >= y && global.guiMouse.y <= y + side;
+                            let card = faces[slot];
+                            const name = mockups[index]?.name || "?";
+                            if (!card || card.name !== name || card.boost !== config.fontSizeBoost || card.round !== config.roundUpgrades) {
+                                const canvas = document.createElement("canvas");
+                                // Use a fixed design size: mobile FOV interpolation changes side every frame.
+                                    const design = 100;
+                                    const width = design + 10;
+                                canvas.width = canvas.height = Math.min(256, Math.ceil(width * 2));
+                                const pen = canvas.getContext("2d");
+                                pen.scale(canvas.width / width, canvas.height / width);
+                                pen.translate(5, 3);
+                                function box(x, y, w, h, r, fill, border = false) {
+                                    pen.beginPath();
+                                    if (pen.roundRect) pen.roundRect(x, y, w, h, r);
+                                    else pen.rect(x, y, w, h);
+                                    pen.fillStyle = fill;
+                                    pen.fill();
+                                    if (border) {
+                                        pen.strokeStyle = hudInk;
+                                        pen.lineWidth = 2;
+                                        pen.stroke();
+                                    }
+                                }
+                                const radius = config.roundUpgrades ? 9 : 2;
+                                box(0, 0, design, design, radius, hudInk);
+                                box(1, 1, design - 2, 75, radius, cardColors[slot % cardColors.length], true);
+                                pen.font = "bold " + (design * .12 + config.fontSizeBoost) + "px Ubuntu, sans-serif";
+                                pen.textAlign = "center";
+                                pen.textBaseline = "middle";
+                                pen.fillStyle = hudWhite;
+                                pen.fillText(name, design / 2, 88, design - 8);
+                                card = faces[slot] = { canvas, name, boost: config.fontSizeBoost, round: config.roundUpgrades };
+                            }
+                            ctx.drawImage(card.canvas, x - side * .05, y - side * .03, side * 1.1, side * 1.1);
+                            if (hovered) {
+                                ctx.strokeStyle = hudAccent;
+                                ctx.lineWidth = 2;
+                                drawGuiRoundRect(x, y, side, side, config.roundUpgrades ? 9 : 2, false, true);
+                            }
+                            drawPreview(index, gui.color, x + side / 2, y + side * .4, side * .58, spin);
+                        }
+
+                        function hudMeter(left, right, y, width, portion, fill) {
+                            const top = y - width / 2;
+                            ctx.fillStyle = hudInk;
+                            ctx.fillRect(left - 2, top - 2, right - left + 4, width + 4);
+                            ctx.fillStyle = "#3a5063";
+                            ctx.fillRect(left, top, right - left, width);
+                            if (portion > 0) {
+                                ctx.fillStyle = fill;
+                                ctx.fillRect(left, top, (right - left) * Math.min(1, portion), width);
+                            }
+                        }
+
                         function drawHealth(x, y, instance, ratio, alpha) {
                             let fade = instance.render.status.getFade();
                             ctx.globalAlpha = fade * fade;
@@ -5656,7 +5830,21 @@
                                     ctx.globalAlpha = alpha * alpha * fade;
                                     size *= 1.1;
                                     let mixc = config.coloredHealthBars ? mixColors(getColor(instance.color), color.guiwhite, .5) : config.tintedHealth ? mixColors(color.lgreen, color.red, 1 - health) : color.lgreen;
-                                    if (config.shieldbars) {
+                                    if (!config.classicHud) {
+                                        const split = config.shieldbars && shield > .01;
+                                        const w = 3;
+                                        ctx.fillStyle = hudInk;
+                                        ctx.fillRect(x - size - 1, yy - w - 1, 2 * size + 2, w * 2 + 2);
+                                        if (health > .01) {
+                                            ctx.fillStyle = mixc;
+                                            ctx.fillRect(x - size, split ? yy : yy - w, 2 * size * health, split ? w : w * 2);
+                                        }
+                                        if (shield > .01) {
+                                            if (!split) ctx.globalAlpha *= .3 + shield * .3;
+                                            ctx.fillStyle = color.teal;
+                                            ctx.fillRect(x - size, yy - w, 2 * size * shield, split ? w : w * 2);
+                                        }
+                                    } else if (config.shieldbars) {
                                         drawBar(x - size, x + size, yy, 6 + config.barChunk, color.black);
                                         if (shield) {
                                             if (health > 0.01) drawBar(x - size, x - size + 2 * size * health, yy + 1.5, 3, mixc);
@@ -5879,21 +6067,29 @@
 
                             function drawMobileButton(i, x, y, w, h, text) {
                                 ctx.save();
-                                ctx.globalAlpha = .4;
-                                ctx.translate(x, y);
-                                ctx.fillStyle = getColor(i ? 7 : 11);
-                                ctx.fillRect(0, 0, w, h);
-                                ctx.globalAlpha = .1;
-                                ctx.fillStyle = "#000000";
-                                ctx.fillRect(0, h / 2, w, h / 2);
-                                ctx.globalAlpha = .4;
-                                ctx.lineWidth = 2;
-                                ctx.strokeStyle = "#000000";
-                                ctx.strokeRect(0, 0, w, h);
-                                ctx.globalAlpha = 1;
-                                drawText(text, w / 2, h / 2, 14, color.guiwhite, "center", true);
-                                global.clickables.mobileClicks.place(i, x, y, w, h);
+                                if (config.classicHud) {
+                                    ctx.globalAlpha = .4;
+                                    ctx.translate(x, y);
+                                    ctx.fillStyle = getColor(i ? 7 : 11);
+                                    ctx.fillRect(0, 0, w, h);
+                                    ctx.globalAlpha = .1;
+                                    ctx.fillStyle = "#000000";
+                                    ctx.fillRect(0, h / 2, w, h / 2);
+                                    ctx.globalAlpha = .4;
+                                    ctx.lineWidth = 2;
+                                    ctx.strokeStyle = "#000000";
+                                    ctx.strokeRect(0, 0, w, h);
+                                    ctx.globalAlpha = 1;
+                                    drawText(text, w / 2, h / 2, 14, color.guiwhite, "center", true);
+                                } else {
+                                    ctx.globalAlpha = .9;
+                                    ctx.fillStyle = i ? hudInk : hudAccent;
+                                    ctx.fillRect(x, y, w, h);
+                                    ctx.globalAlpha = 1;
+                                    hudLabel(text, x + w / 2, y + h / 2, i ? 13 : 24, w - 6, i ? hudWhite : hudInk, null);
+                                }
                                 ctx.restore();
+                                global.clickables.mobileClicks.place(i, x, y, w, h);
                             }
                             return function (ratio) {
                                 let now = Date.now();
@@ -6084,35 +6280,56 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                     if (global.mobile) {
                                         {
                                             let radius = Math.min(global.screenWidth * 0.6, global.screenHeight * 0.12);
-                                            ctx.globalAlpha = 0.3;
-                                            ctx.fillStyle = "#ffffff";
-                                            ctx.beginPath();
-                                            ctx.arc((global.screenWidth * 1) / 6, (global.screenHeight * 2) / 3, radius, 0, 2 * Math.PI);
-                                            ctx.arc((global.screenWidth * 5) / 6, (global.screenHeight * 2) / 3, radius, 0, 2 * Math.PI);
-                                            ctx.fill();
-                                            for (let i = 0; i < 4; i++) {
-                                                const angle = Math.PI * 2 / 4 * i;
-                                                ctx.strokeStyle = "#dddddd";
-                                                ctx.lineWidth = radius * 0.125;
+                                            if (config.classicHud) {
+                                                ctx.globalAlpha = 0.3;
+                                                ctx.fillStyle = "#ffffff";
                                                 ctx.beginPath();
+                                                ctx.arc((global.screenWidth * 1) / 6, (global.screenHeight * 2) / 3, radius, 0, 2 * Math.PI);
+                                                ctx.arc((global.screenWidth * 5) / 6, (global.screenHeight * 2) / 3, radius, 0, 2 * Math.PI);
+                                                ctx.fill();
+                                                for (let i = 0; i < 4; i++) {
+                                                    const angle = Math.PI * 2 / 4 * i;
+                                                    ctx.strokeStyle = "#dddddd";
+                                                    ctx.lineWidth = radius * 0.125;
+                                                    ctx.beginPath();
+                                                    ctx.save();
+                                                    ctx.translate((global.screenWidth * 1) / 6, (global.screenHeight * 2) / 3);
+                                                    ctx.moveTo(Math.cos(angle) * radius * 0.2, Math.sin(angle) * radius * 0.2);
+                                                    ctx.lineTo(Math.cos(angle) * radius * 0.8, Math.sin(angle) * radius * 0.8);
+                                                    ctx.restore();
+                                                    ctx.closePath();
+                                                    ctx.stroke();
+                                                    ctx.beginPath();
+                                                    ctx.save();
+                                                    ctx.translate((global.screenWidth * 5) / 6, (global.screenHeight * 2) / 3);
+                                                    ctx.moveTo(Math.cos(angle) * radius * 0.2, Math.sin(angle) * radius * 0.2);
+                                                    ctx.lineTo(Math.cos(angle) * radius * 0.8, Math.sin(angle) * radius * 0.8);
+                                                    ctx.restore();
+                                                    ctx.closePath();
+                                                    ctx.stroke();
+                                                }
+                                            } else {
                                                 ctx.save();
-                                                ctx.translate((global.screenWidth * 1) / 6, (global.screenHeight * 2) / 3);
-                                                ctx.moveTo(Math.cos(angle) * radius * 0.2, Math.sin(angle) * radius * 0.2);
-                                                ctx.lineTo(Math.cos(angle) * radius * 0.8, Math.sin(angle) * radius * 0.8);
+                                                ctx.globalAlpha = .34;
+                                                for (const fraction of [1, 5]) {
+                                                    const x = global.screenWidth * fraction / 6, y = global.screenHeight * 2 / 3;
+                                                    ctx.fillStyle = hudInk;
+                                                    ctx.strokeStyle = hudWhite;
+                                                    ctx.lineWidth = 2;
+                                                    ctx.beginPath();
+                                                    ctx.arc(x, y, radius, 0, Math.PI * 2);
+                                                    ctx.fill();
+                                                    ctx.stroke();
+                                                    ctx.fillStyle = fraction === 1 ? hudWhite : hudAccent;
+                                                    ctx.beginPath();
+                                                    ctx.arc(x, y, radius * .28, 0, Math.PI * 2);
+                                                    ctx.fill();
+                                                }
                                                 ctx.restore();
-                                                ctx.closePath();
-                                                ctx.stroke();
-                                                ctx.beginPath();
-                                                ctx.save();
-                                                ctx.translate((global.screenWidth * 5) / 6, (global.screenHeight * 2) / 3);
-                                                ctx.moveTo(Math.cos(angle) * radius * 0.2, Math.sin(angle) * radius * 0.2);
-                                                ctx.lineTo(Math.cos(angle) * radius * 0.8, Math.sin(angle) * radius * 0.8);
-                                                ctx.restore();
-                                                ctx.closePath();
-                                                ctx.stroke();
                                             }
                                         }
                                         const size = spacing * 2;
+                                        global.clickables.mobileClicks.hide();
                                         drawMobileButton(0, spacing, global.screenHeight - spacing - size, size, size, global.mobileOptions ? "X" : "+");
                                         if (global.mobileOptions) {
                                             const offX = spacing + (size * 2);
@@ -6185,44 +6402,50 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 realSize = tileSize;
                                             //colorIndex = global.tankMenuColor;
                                             //if (ax + realSize < 0 || ax - realSize > global.screenWidth) continue;
-                                            if (ax + realSize > 0 && ax - realSize < global.screenWidth) {
-                                                ctx.globalAlpha = .75;
-                                                ctx.fillStyle = getColor(colorIndex > 185 ? colorIndex - 85 : colorIndex);
-                                                drawGuiRect(ax, ay, realSize, realSize);
-                                                ctx.globalAlpha = .15;
-                                                ctx.fillStyle = getColor(-10 + (colorIndex++ - (colorIndex > 185 ? 85 : 0)));
-                                                drawGuiRect(ax, ay, realSize, realSize * .6);
-                                                ctx.fillStyle = color.black;
-                                                drawGuiRect(ax, ay + realSize * .6, realSize, realSize * .4);
-                                                ctx.globalAlpha = 1;
-                                                let angle = -Math.PI / 4,
-                                                    picture = getEntityImageFromMockup(index, gui.color),
-                                                    position = mockups[index].position,
-                                                    scale = .8 * realSize / position.axis,
-                                                    xx = ax + .5 * realSize - scale * position.middle.x * Math.cos(angle),
-                                                    yy = ay + .5 * realSize - scale * position.middle.x * Math.sin(angle);
-                                                /**
-                                                 *                     let scale = arguments.length > 5 && arguments[5] !== undefined ? arguments[5] : 1,
-                                rot = arguments.length > 6 && arguments[6] !== undefined ? arguments[6] : 0,
-                                turretsObeyRot = arguments.length > 7 && arguments[7] !== undefined ? arguments[7] : 0,
-                                assignedContext = arguments.length > 8 && arguments[8] !== undefined ? arguments[8] : 0,
-                                turretInfo = arguments.length > 9 && arguments[9] !== undefined ? arguments[9] : 0,
-                                render = arguments.length > 10 && arguments[10] !== undefined ? arguments[10] : instance.render,
-                                                 */
-                                                drawEntity(xx, yy, picture, .5, 1, scale / picture.size * 2, angle, true);
-                                                ctx.strokeStyle = color.black;
-                                                ctx.globalAlpha = 1;
-                                                ctx.lineWidth = 2;
-                                                drawGuiRect(ax, ay, realSize, realSize, true);
-                                                if (t.x > ax && t.y > ay && t.x < ax + realSize && t.y < ay + realSize) doAfter = (function () {
-                                                    ctx.globalAlpha = 0.2;
-                                                    ctx.fillStyle = color.black;
-                                                    ctx.strokStyle = color.black;
-                                                    ctx.globaAlpha = 0.75
-                                                    ctx.lineWidth = 5;
+                                            if (ax + realSize > 0 && ax < global.screenWidth && ay + realSize > 0 && ay < global.screenHeight) {
+                                                if (config.classicHud) {
+                                                    ctx.globalAlpha = .75;
+                                                    ctx.fillStyle = getColor(colorIndex > 185 ? colorIndex - 85 : colorIndex);
                                                     drawGuiRect(ax, ay, realSize, realSize);
-                                                    ctx.fillRect(t.x - 100, t.y - 20, 200, -180);
-                                                    drawGuiRect(t.x - 100, t.y - 20, 200, -180, true);
+                                                    ctx.globalAlpha = .15;
+                                                    ctx.fillStyle = getColor(-10 + (colorIndex++ - (colorIndex > 185 ? 85 : 0)));
+                                                    drawGuiRect(ax, ay, realSize, realSize * .6);
+                                                    ctx.fillStyle = color.black;
+                                                    drawGuiRect(ax, ay + realSize * .6, realSize, realSize * .4);
+                                                    ctx.globalAlpha = 1;
+                                                    let angle = -Math.PI / 4,
+                                                        picture = getEntityImageFromMockup(index, gui.color),
+                                                        position = mockups[index].position,
+                                                        scale = .8 * realSize / position.axis,
+                                                        xx = ax + .5 * realSize - scale * position.middle.x * Math.cos(angle),
+                                                        yy = ay + .5 * realSize - scale * position.middle.x * Math.sin(angle);
+                                                    /**
+                                                     *                     let scale = arguments.length > 5 && arguments[5] !== undefined ? arguments[5] : 1,
+                                                    length > 6 && arguments[6] !== undefined ? arguments[6] : 0,
+                                                     arguments.length > 7 && arguments[7] !== undefined ? arguments[7] : 0,
+                                                    = arguments.length > 8 && arguments[8] !== undefined ? arguments[8] : 0,
+                                                    uments.length > 9 && arguments[9] !== undefined ? arguments[9] : 0,
+                                                    ts.length > 10 && arguments[10] !== undefined ? arguments[10] : instance.render,
+                                                     */
+                                                    drawEntity(xx, yy, picture, .5, 1, scale / picture.size * 2, angle, true);
+                                                    ctx.strokeStyle = color.black;
+                                                    ctx.globalAlpha = 1;
+                                                    ctx.lineWidth = 2;
+                                                    drawGuiRect(ax, ay, realSize, realSize, true);
+                                                } else {
+                                                    ctx.globalAlpha = .96;
+                                                    ctx.fillStyle = cardColors[index % cardColors.length];
+                                                    ctx.fillRect(ax + 1, ay + 1, realSize - 2, realSize - 2);
+                                                    ctx.globalAlpha = 1;
+                                                    drawPreview(index, gui.color, ax + realSize / 2, ay + realSize / 2, realSize * .76, -Math.PI / 4, true);
+                                                }
+                                                if (t.x > ax && t.y > ay && t.x < ax + realSize && t.y < ay + realSize) doAfter = (function () {
+                                                    ctx.globalAlpha = .94;
+                                                    ctx.strokeStyle = hudAccent;
+                                                    ctx.lineWidth = 2;
+                                                    ctx.strokeRect(ax, ay, realSize, realSize);
+                                                    ctx.fillStyle = hudInk;
+                                                    ctx.fillRect(t.x - 100, t.y - 200, 200, 180);
                                                     ctx.globalAlpha = 1;
                                                     let angle = -Math.PI / 4,
                                                         picture = getEntityImageFromMockup(index, gui.color),
@@ -6298,7 +6521,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             x = global.screenWidth / 2,
                                             y = 20,
                                             fill;
-                                        if (global.mobile) y += (global.canSkill ? ((alcoveSize / 3 + spacing) / 1.4) * statMenu.get() : 0) + (global.canUpgrade ? ((alcoveSize / 2 + spacing) / 1.4) * upgradeMenu.get() : 0);
+                                        if (global.mobile && config.classicHud) y += (global.canSkill ? ((alcoveSize / 3 + spacing) / 1.4) * statMenu.get() : 0) + (global.canUpgrade ? ((alcoveSize / 2 + spacing) / 1.4) * upgradeMenu.get() : 0);
                                         for (let i = messages.length - 1; i >= 0; i--) {
                                             let msg = messages[i],
                                                 txt = msg.text,
@@ -6306,9 +6529,35 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             if (msg.len == null) msg.len = measureText(text, height - 4);
                                             ctx.globalAlpha = .5 * msg.alpha;
                                             fill = msg.color === "rainbow" ? HSL2COLOR(`hsl(${(Date.now() % 2520) / 7}, 100%, 50%)`) : msg.color;
-                                            drawBar(x - msg.len / 2, x + msg.len / 2, y + height / 2, height, fill);
-                                            ctx.globalAlpha = Math.min(1, msg.alpha);
-                                            drawText(text, x, y + height / 2, height - 4, color.guiwhite, "center", 1);
+                                            if (config.classicHud) {
+                                                drawBar(x - msg.len / 2, x + msg.len / 2, y + height / 2, height, fill);
+                                                ctx.globalAlpha = Math.min(1, msg.alpha);
+                                                drawText(text, x, y + height / 2, height - 4, color.guiwhite, "center", 1);
+                                            } else {
+                                                const limit = global.mobile ? global.screenWidth * .4 : global.screenWidth - 32;
+                                                const width = Math.min(limit, msg.len + 22);
+                                                let split = 0;
+                                                if (global.mobile && msg.len + 22 > limit) {
+                                                    if (msg.splitAt == null) {
+                                                        const mid = text.length >> 1;
+                                                        const before = text.lastIndexOf(" ", mid);
+                                                        const after = text.indexOf(" ", mid);
+                                                        msg.splitAt = after < 0 || (before > 0 && mid - before <= after - mid) ? before : after;
+                                                    }
+                                                    split = Math.max(0, msg.splitAt);
+                                                }
+                                                ctx.globalAlpha = Math.min(.9, msg.alpha);
+                                                ctx.fillStyle = hudInk;
+                                                const boxHeight = split ? height * 2 : height;
+                                                ctx.fillRect(x - width / 2, y, width, boxHeight);
+                                                ctx.fillStyle = fill || hudAccent;
+                                                ctx.fillRect(x - width / 2, y, 3, boxHeight);
+                                                if (split) {
+                                                    hudLabel(text.slice(0, split), x, y + height / 2, height - 5, width - 13, hudWhite, null);
+                                                    y += height;
+                                                }
+                                                hudLabel(split ? text.slice(split + 1) : text, x, y + height / 2, height - 5, width - 13, hudWhite, null);
+                                            }
                                             y += vspacing + height;
                                             if (msg.status > 1) y -= (vspacing + height) * (1 - Math.sqrt(msg.alpha));
                                             if (msg.status > 1) {
@@ -6354,21 +6603,33 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                         extension = cap > _max,
                                                         blocking = cap < maxLevel;
                                                     if (extension) _max = cap;
-                                                    drawBar(x + height / 2, x - height / 2 + len * ska(cap), y + height / 2, height - 3 + config.barChunk, color.black);
-                                                    drawBar(x + height / 2, x + height / 2 + (len - gap) * ska(cap), y + height / 2, height - 3, color.grey);
-                                                    drawBar(x + height / 2, x + height / 2 + (len - gap) * ska(level), y + height / 2, height - 3.5, col);
-                                                    if (blocking) {
+                                                    const textcolor = level == maxLevel ? col : !gui.points || cap !== maxLevel && level == cap ? color.grey : color.guiwhite;
+                                                    if (config.classicHud) {
+                                                        drawBar(x + height / 2, x - height / 2 + len * ska(cap), y + height / 2, height - 3 + config.barChunk, color.black);
+                                                        drawBar(x + height / 2, x + height / 2 + (len - gap) * ska(cap), y + height / 2, height - 3, color.grey);
+                                                        drawBar(x + height / 2, x + height / 2 + (len - gap) * ska(level), y + height / 2, height - 3.5, col);
+                                                        if (blocking) {
+                                                            ctx.lineWidth = 1;
+                                                            ctx.strokeStyle = color.grey;
+                                                            for (let i = cap + 1; i < _max; i++) drawGuiLine(x + (len - gap) * ska(i), y + 1.5, x + (len - gap) * ska(i), y - 3 + height);
+                                                        }
+                                                        ctx.strokeStyle = color.black;
                                                         ctx.lineWidth = 1;
-                                                        ctx.strokeStyle = color.grey;
-                                                        for (let i = cap + 1; i < _max; i++) drawGuiLine(x + (len - gap) * ska(i), y + 1.5, x + (len - gap) * ska(i), y - 3 + height);
+                                                        for (let i = 1; i < level + 1; i++) drawGuiLine(x + (len - gap) * ska(i), y + 1.5, x + (len - gap) * ska(i), y - 3 + height);
+                                                        len = save * ska(_max);
+                                                        drawText(name, Math.round(x + len / 2) + .5, y + height / 2, height - 5, textcolor, "center", 1);
+                                                        drawText("[" + ticker % 10 + "]", Math.round(x + len - height * .25) - 1.5, y + height / 2, height - 5, textcolor, "right", 1);
+                                                    } else {
+                                                        len = save * ska(_max);
+                                                        const available = gui.points && level < cap;
+                                                        ctx.fillStyle = hudInk;
+                                                        ctx.fillRect(x, y, len, height);
+                                                        ctx.fillStyle = col;
+                                                        ctx.fillRect(x, y, 4, height);
+                                                        ctx.fillRect(x + 5, y + height - 2, (len - 5) * level / maxLevel, 2);
+                                                        hudLabel(name, x + len / 2 - 5, y + height / 2 - 1, height - 5, len - 38, hudWhite, null);
+                                                        hudLabel(ticker % 10, x + len - 10, y + height / 2 - 1, height - 5, 15, available ? hudAccent : "#a7b8c5", null);
                                                     }
-                                                    ctx.strokeStyle = color.black;
-                                                    ctx.lineWidth = 1;
-                                                    for (let i = 1; i < level + 1; i++) drawGuiLine(x + (len - gap) * ska(i), y + 1.5, x + (len - gap) * ska(i), y - 3 + height);
-                                                    len = save * ska(_max);
-                                                    let textcolor = level == maxLevel ? col : !gui.points || cap !== maxLevel && level == cap ? color.grey : color.guiwhite;
-                                                    drawText(name, Math.round(x + len / 2) + .5, y + height / 2, height - 5, textcolor, "center", 1);
-                                                    drawText("[" + ticker % 10 + "]", Math.round(x + len - height * .25) - 1.5, y + height / 2, height - 5, textcolor, "right", 1);
                                                     if (textcolor === color.guiwhite) global.clickables.stat.place(ticker - 1, x, y, len, height);
                                                     if (level) drawText(textcolor === col ? "MAX" : "+" + level, Math.round(x + len + 4) + .5, y + height / 2, height - 5, col, "left", 1);
                                                     y -= height + spacing;
@@ -6385,16 +6646,26 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             y = global.screenHeight - 20 - height,
                                             max = gui.leaderboard.display.length ? gui.leaderboard.display[0].score : false;
                                         ctx.lineWidth = 1;
-                                        drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
-                                        drawBar(x, x + len, y + height / 2, height - 3, color.grey);
-                                        drawBar(x, x + len * gui.skill.getProgress(), y + height / 2, height - 3.5, color.gold);
-                                        drawText("Level " + gui.skill.getLevel() + " " + mockups[gui.type].name, x + len / 2, y + height / 2, height - 4, color.guiwhite, "center", 1);
+                                        if (config.classicHud) {
+                                            drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
+                                            drawBar(x, x + len, y + height / 2, height - 3, color.grey);
+                                            drawBar(x, x + len * gui.skill.getProgress(), y + height / 2, height - 3.5, color.gold);
+                                            drawText("Level " + gui.skill.getLevel() + " " + mockups[gui.type].name, x + len / 2, y + height / 2, height - 4, color.guiwhite, "center", 1);
+                                        } else {
+                                            hudMeter(x, x + len, y + height / 2, height - 2, gui.skill.getProgress(), color.gold);
+                                            hudLabel("Level " + gui.skill.getLevel() + " " + mockups[gui.type].name, x + len / 2, y + height / 2, height - 4, len, "#f4f9ff");
+                                        }
                                         height = 14;
                                         y -= height + spacing;
-                                        drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3 + config.barChunk, color.black);
-                                        drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3, color.grey);
-                                        drawBar(x + len * .1, x + len * (0.1 + .8 * (max ? Math.min(1, gui.skill.getScore() / max) : 1)), y + height / 2, height - 3.5, color.green);
-                                        drawText("Score: " + util.formatLargeNumber(Math.round(gui.skill.getScore())), x + len / 2, y + height / 2, height - 2, color.guiwhite, "center", 1);
+                                        if (config.classicHud) {
+                                            drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3 + config.barChunk, color.black);
+                                            drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3, color.grey);
+                                            drawBar(x + len * .1, x + len * (0.1 + .8 * (max ? Math.min(1, gui.skill.getScore() / max) : 1)), y + height / 2, height - 3.5, color.green);
+                                            drawText("Score: " + util.formatLargeNumber(Math.round(gui.skill.getScore())), x + len / 2, y + height / 2, height - 2, color.guiwhite, "center", 1);
+                                        } else {
+                                            hudMeter(x + len * .1, x + len * .9, y + height / 2, 13, max ? gui.skill.getScore() / max : 1, color.green);
+                                            hudLabel("Score: " + util.formatLargeNumber(Math.round(gui.skill.getScore())), x + len / 2, y + height / 2, 12, len * .8, "#f4f9ff");
+                                        }
                                         ctx.lineWidth = 4;
                                         if (player.nameColor) {
                                             if (player.nameColor.charAt("0") !== "!") {
@@ -6510,7 +6781,8 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 drawGuiCircle(x + player.x / global.gameWidth * len - 1, y + player.y / global.gameWidth * height - 1, 2);
                                             }
                                         }
-                                        ctx.lineWidth = 4;
+                                        ctx.lineWidth = config.classicHud ? 4 : 2;
+                                        ctx.strokeStyle = config.classicHud ? color.black : hudInk;
                                         ctx.fillStyle = color.black;
                                         drawGuiRect(x, y, len, height, 1);
                                         if (global.mobile) {
@@ -6529,11 +6801,19 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             drawText(`Bandwidth: ${global.bandwidth.in} in, ${global.bandwidth.out} out`, x + len, y - 78, 10, color.guiwhite, "right");
                                             drawText("Update Rate: " + metrics.updatetime + "Hz", x + len, y - 64, 10, color.guiwhite, "right");
                                         }
-                                        drawText("Woomy-Arras Offline", x + len, y - y2, 13, "#B6E57C", "right");
-                                        drawText("Your FPS: " + metrics.rendertime, x + len, y - 50, 10, metrics.rendertime > 15 ? color.guiwhite : color.orange, "right");
-                                        drawText((global.died ? "Server Speed (Standby): " : "Server Speed: ") + gui.fps.toFixed(1) + "mspt" /*(100 * gui.fps).toFixed(2) + "%"*/, x + len, y - 22, 10, gui.fps < 30 ? color.guiwhite : color.orange, "right");
-                                        drawText("Lag: " + metrics.latency + "ms", x + len, y - 36, 10, metrics.latency < 200 ? color.guiwhite : color.orange, "right");
-                                        drawText((servers[selectedServer] || { location: "null" }).location, x + len, y - 8, 10, color.guiwhite, "right");
+                                        if (config.classicHud) {
+                                            drawText("Woomy-Arras Offline", x + len, y - y2, 13, "#B6E57C", "right");
+                                            drawText("Your FPS: " + metrics.rendertime, x + len, y - 50, 10, metrics.rendertime > 15 ? color.guiwhite : color.orange, "right");
+                                            drawText((global.died ? "Server Speed (Standby): " : "Server Speed: ") + gui.fps.toFixed(1) + "mspt" /*(100 * gui.fps).toFixed(2) + "%"*/, x + len, y - 22, 10, gui.fps < 30 ? color.guiwhite : color.orange, "right");
+                                            drawText("Lag: " + metrics.latency + "ms", x + len, y - 36, 10, metrics.latency < 200 ? color.guiwhite : color.orange, "right");
+                                            drawText((servers[selectedServer] || { location: "null" }).location, x + len, y - 8, 10, color.guiwhite, "right");
+                                        } else {
+                                            const readout = metrics.rendertime + " FPS   " + metrics.latency + " ms   " + gui.fps.toFixed(1) + " mspt";
+                                            ctx.fillStyle = "#101c27dc";
+                                            ctx.fillRect(x, y - 21, len, 20);
+                                            hudLabel(readout, x + len / 2, y - 11, 11, len - 8, hudWhite, null);
+                                            if (global.debug) drawText((servers[selectedServer] || {}).location || "Offline", x + len, y - 25, 10, hudWhite, "right");
+                                        }
                                         global.fps = metrics.rendertime;
                                     }
                                     if (global.mobile) {
@@ -6543,11 +6823,15 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                         if (!global.showTree) {
                                             let vspacing = 4;
                                             let len = 200;
-                                            let height = 14;
+                                            let height = config.classicHud || global.mobile ? 14 : 17;
                                             let x = global.screenWidth - len - spacing;
                                             let y = spacing + height + 7;
                                             if (global.mobile) y += (global.canSkill ? (alcoveSize / 3 / 1.4) * statMenu.get() : 0) + (global.canUpgrade && spacing * 2 + gui.upgrades.length * (alcoveSize * 0.5 + 14) > x * 1.4 ? (alcoveSize / 2 / 1.4) * upgradeMenu.get() : 0);
-                                            drawText("Leaderboard", Math.round(x + len / 2) + 0.5, Math.round(y - 6) + 0.5, height + 4, color.guiwhite, 'center');
+                                            if (config.classicHud) {
+                                                drawText("Leaderboard", Math.round(x + len / 2) + 0.5, Math.round(y - 6) + 0.5, height + 4, color.guiwhite, 'center');
+                                            } else {
+                                                hudLabel("Leaderboard", x + len / 2, y - 14, 17, len, hudWhite);
+                                            }
                                             gui.leaderboard.display = gui.leaderboard.display.filter(entry => gui.leaderboard.server.findIndex(real => real.id === entry.id) > -1);
                                             for (let real of gui.leaderboard.server) {
                                                 let index = gui.leaderboard.display.findIndex(old => real.id === old.id);
@@ -6563,10 +6847,14 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             gui.leaderboard.display = gui.leaderboard.display.sort((a, b) => b.score - a.score);
                                             for (let i = 0; i < gui.leaderboard.display.length && (!global.mobile || i < 6); i++) {
                                                 let entry = gui.leaderboard.display[i];
-                                                drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
-                                                drawBar(x, x + len, y + height / 2, height - 3, color.grey);
-                                                let shift = Math.min(1, entry.score / gui.leaderboard.display[0].score);
-                                                drawBar(x, x + len * shift, y + height / 2, height - 3.5, entry.barColor);
+                                                if (config.classicHud) {
+                                                    drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
+                                                    drawBar(x, x + len, y + height / 2, height - 3, color.grey);
+                                                    let shift = Math.min(1, entry.score / gui.leaderboard.display[0].score);
+                                                    drawBar(x, x + len * shift, y + height / 2, height - 3.5, entry.barColor);
+                                                } else {
+                                                    hudMeter(x, x + len, y + height / 2, height - 2, entry.score / (gui.leaderboard.display[0].score || 1), entry.barColor);
+                                                }
                                                 // Leadboard name + score
                                                 let nameColor = entry.nameColor;
                                                 if (nameColor.charAt(0) !== "!") {
@@ -6578,18 +6866,23 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                         }
                                                         nameColor = fill;
                                                     }
-                                                    drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, nameColor, 'center', true);
+                                                    if (config.classicHud) {
+                                                        drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, nameColor, 'center', true);
+                                                    } else {
+                                                        hudLabel(entry.label + ": " + util.handleLargeNumber(Math.round(entry.score)), x + len / 2, y + height / 2, height - 5, len, nameColor);
+                                                    }
                                                 } else {
                                                     let [fill, stroke, font, size] = util.getSpecialNameInfoById(Number(nameColor.substring(1)));
                                                     // With stroke its too hard to read xd
                                                     stroke = 0;
-                                                    drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, fill, 'center', true, 1, stroke, ctx, font);
+                                                    if (config.classicHud) {
+                                                        drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, fill, 'center', true, 1, stroke, ctx, font);
+                                                    } else {
+                                                        hudLabel(entry.label + ": " + util.handleLargeNumber(Math.round(entry.score)), x + len / 2, y + height / 2, height - 5, len, fill, hudInk, font);
+                                                    }
                                                 }
                                                 // Mini-image
-                                                let scale = height / entry.position.axis,
-                                                    xx = x - 1.5 * height - scale * entry.position.middle.x * 0.707,
-                                                    yy = y + 0.5 * height + scale * entry.position.middle.x * 0.707;
-                                                drawEntity(xx, yy, entry.image, 1 / scale, 1, scale * scale / entry.image.size, -Math.PI / 4, true);
+                                                drawPreview(entry.index, entry.team, x - 1.5 * height, y + height / 2, height, -Math.PI / 4, true);
                                                 // Move down
                                                 y += vspacing + height;
                                             }
@@ -6624,9 +6917,9 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 const len = 200 / 3;
                                                 let x = global.screenWidth - ((200 - len) * 2) - spacing * 2;
                                                 let y = global.screenHeight - ((200 - len) / 2) - spacing;
-                                                ctx.fillStyle = color.grey;
-                                                ctx.strokeStyle = color.black;
-                                                ctx.lineWidth = len / 20;
+                                                ctx.fillStyle = config.classicHud ? color.grey : hudInk;
+                                                ctx.strokeStyle = config.classicHud ? color.black : hudAccent;
+                                                ctx.lineWidth = 2;
                                                 drawGuiRect(x, y, len, len, false);
                                                 drawGuiRect(x, y, len, len, true);
                                                 drawText(global.strikeCarrierUI.expand ? "Close" : "Open", x + len / 2, y + len / 2 + 7, 15, color.guiwhite, "center");
@@ -6701,9 +6994,9 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                             meSelected = false;
                                                             global.strikeCarrierUI.selection = [-1, -1];
                                                         }
-                                                        ctx.fillStyle = meSelected ? color.vlgrey : color.grey;
-                                                        ctx.strokeStyle = meSelected ? color.grey : color.black;
-                                                        ctx.lineWidth = size / 20;
+                                                        ctx.fillStyle = meSelected ? "#1c5165" : hudInk;
+                                                        ctx.strokeStyle = meSelected ? hudAccent : "#617393";
+                                                        ctx.lineWidth = 2;
                                                         drawGuiRect(x, y, size, size, false);
                                                         drawGuiRect(x, y, size, size, true);
                                                         let fontSize = button > 0 ? size / 3 : size / 6,
@@ -6736,12 +7029,11 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             for (let id = 0; id < global.carrierUI.buttons.length; id++) {
                                                 const button = global.carrierUI.buttons[id];
                                                 if (!button.enabled) continue;
-                                                ctx.fillStyle = ctx.strokeStyle = getColor(button.color);
-                                                drawGuiRect(x, y, len, len);
-                                                ctx.fillStyle = color.black;
-                                                drawGuiRect(x, y + len * 0.6, len, len * 0.4);
-                                                ctx.fillStyle = color.guiblack;
-                                                drawGuiRect(x, y, len, len, true);
+                                                ctx.globalAlpha = .92;
+                                                ctx.fillStyle = hudInk;
+                                                ctx.fillRect(x, y, len, len);
+                                                ctx.fillStyle = getColor(button.color);
+                                                ctx.fillRect(x, y, len, 4);
                                                 global.clickables.carrier.place(id, x, y, len, len);
                                                 ctx.globalAlpha = 1;
                                                 let fontSize = button.tick > 0 ? len / 3 : len / 6,
@@ -6790,40 +7082,39 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 menuMinY = Math.min(menuMinY, x);
                                                 menuMaxY = Math.max(menuMaxY, x + len);
                                                 global.clickables.upgrade.place(i++, y, x, len, height);
-                                                ctx.globalAlpha = .5;
-                                                ctx.fillStyle = getColor(colorIndex > 185 ? colorIndex - 85 : colorIndex);
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
-                                                ctx.globalAlpha = .175;
-                                                ctx.fillStyle = getColor(-10 + (colorIndex++ - (colorIndex > 185 ? 85 : 0)));
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x, len, .6 * height, 4) : drawGuiRect(y, x, len, .6 * height);
-                                                ctx.fillStyle = color.black;
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x + .6 * height, len, .4 * height, 4) : drawGuiRect(y, x + .6 * height, len, .4 * height);
-                                                if (!global.died && !global.disconnected) {
-                                                    let tx = Math.pow((global.guiMouse.x) - (y + height / 2), 2),
-                                                        ty = Math.pow((global.guiMouse.y) - (x + len / 2), 2);
-                                                    if (Math.sqrt(tx + ty) < height * .55) {
-                                                        config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
-                                                        ctx.globalAlpha = .5;
+                                                if (config.classicHud) {
+                                                    ctx.globalAlpha = .5;
+                                                    ctx.fillStyle = getColor(colorIndex > 185 ? colorIndex - 85 : colorIndex);
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
+                                                    ctx.globalAlpha = .175;
+                                                    ctx.fillStyle = getColor(-10 + (colorIndex++ - (colorIndex > 185 ? 85 : 0)));
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x, len, .6 * height, 4) : drawGuiRect(y, x, len, .6 * height);
+                                                    ctx.fillStyle = color.black;
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x + .6 * height, len, .4 * height, 4) : drawGuiRect(y, x + .6 * height, len, .4 * height);
+                                                    if (!global.died && !global.disconnected) {
+                                                        let tx = Math.pow((global.guiMouse.x) - (y + height / 2), 2),
+                                                            ty = Math.pow((global.guiMouse.y) - (x + len / 2), 2);
+                                                        if (Math.sqrt(tx + ty) < height * .55) {
+                                                            config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
+                                                            ctx.globalAlpha = .5;
+                                                        }
                                                     }
+                                                    ctx.globalAlpha = 1;
+                                                    drawPreview(model, gui.color, y + len / 2, x + height / 2, .6 * len, upgradeSpin);
+                                                    drawText(mockups[model].name, y + len / 2, x + height - 6, height / 8 - 3, color.guiwhite, "center");
+                                                    ctx.strokeStyle = color.black;
+                                                    ctx.globalAlpha = 1;
+                                                    ctx.lineWidth = 3;
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10, false, true) : drawGuiRect(y, x, len, height, true);
+                                                } else {
+                                                    drawUpgradeCard(model, i - 1, y, x, len, upgradeSpin);
                                                 }
-                                                ctx.globalAlpha = 1;
-                                                let picture = getEntityImageFromMockup(model, gui.color),
-                                                    position = mockups[model].position,
-                                                    scale = .6 * len / position.axis,
-                                                    xx = y + .5 * height - scale * position.middle.x * Math.cos(upgradeSpin),
-                                                    yy = x + .5 * len - scale * position.middle.x * Math.sin(upgradeSpin);
-                                                drawEntity(xx, yy, picture, 1, 1, scale / picture.size, upgradeSpin, 1);
-                                                drawText(picture.name, y + len / 2, x + height - 6, height / 8 - 3, color.guiwhite, "center");
-                                                ctx.strokeStyle = color.black;
-                                                ctx.globalAlpha = 1;
-                                                ctx.lineWidth = 3;
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10, false, true) : drawGuiRect(y, x, len, height, true);
                                                 if (++ticker % (config.useFourRows ? 4 : 3) === 0) {
                                                     x = x2;
                                                     y += height + spacing;
                                                 } else x += glide * (len + spacing);
                                             }
-                                            let h = 14,
+                                            let h = config.classicHud ? 14 : 22,
                                                 txt = "Ignore",
                                                 m = measureText(txt, h - 3) + 10,
                                                 buttonCenterX = (menuMinX + menuMaxX) / 2,
@@ -6833,9 +7124,15 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             buttonCenterY = Math.max(h / 2 + 6, Math.min(global.screenHeight - h / 2 - 6, buttonCenterY));
                                             let buttonLeft = buttonCenterX - m / 2,
                                                 buttonTop = buttonCenterY - h / 2;
-                                            drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h + config.barChunk, color.black);
-                                            drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h, color.white);
-                                            drawText(txt, buttonCenterX, buttonCenterY, h - 2, color.guiwhite, "center", 1);
+                                            if (config.classicHud) {
+                                                drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h + config.barChunk, color.black);
+                                                drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h, color.white);
+                                                drawText(txt, buttonCenterX, buttonCenterY, h - 2, color.guiwhite, "center", 1);
+                                            } else {
+                                                ctx.fillStyle = hudInk;
+                                                ctx.fillRect(buttonLeft, buttonTop, m, h);
+                                                hudLabel(txt, buttonCenterX, buttonCenterY, h - 3, m - 4, hudWhite, null);
+                                            }
                                             global.clickables.skipUpgrades.place(0, buttonLeft, buttonTop, m, h);
                                         } else {
                                             global.canUpgrade = 0;
@@ -6870,43 +7167,65 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                         skillNameParts.slice(skillNameCut)
                                                     ];
                                                     // Draw box
-                                                    ctx.globalAlpha = 0.5;
-                                                    ctx.fillStyle = skillColor;
-                                                    drawGuiRect(x, y, width, (height * 2) / 3);
-                                                    ctx.globalAlpha = 0.1;
-                                                    ctx.fillStyle = color.black;
-                                                    drawGuiRect(x, y + (((height * 2) / 3) * 2) / 3, width, (((height * 2) / 3) * 1) / 3);
-                                                    ctx.globalAlpha = 1;
-                                                    ctx.fillStyle = color.guiwhite;
-                                                    drawGuiRect(x, y + (height * 2) / 3, width, (height * 1) / 3);
-                                                    ctx.fillStyle = skillColor;
-                                                    drawGuiRect(x, y + (height * 2) / 3, (width * skillAmount) / skillCap, (height * 1) / 3);
-                                                    // Dividers
-                                                    ctx.strokeStyle = color.black;
-                                                    ctx.lineWidth = 1;
-                                                    for (let j = 1; j < skillMax; j++) {
-                                                        let xPos = x + width * (j / skillCap);
-                                                        drawGuiLine(xPos, y + (height * 2) / 3, xPos, y + height);
+                                                    if (config.classicHud) {
+                                                        ctx.globalAlpha = 0.5;
+                                                        ctx.fillStyle = skillColor;
+                                                        drawGuiRect(x, y, width, (height * 2) / 3);
+                                                        ctx.globalAlpha = 0.1;
+                                                        ctx.fillStyle = color.black;
+                                                        drawGuiRect(x, y + (((height * 2) / 3) * 2) / 3, width, (((height * 2) / 3) * 1) / 3);
+                                                        ctx.globalAlpha = 1;
+                                                        ctx.fillStyle = color.guiwhite;
+                                                        drawGuiRect(x, y + (height * 2) / 3, width, (height * 1) / 3);
+                                                        ctx.fillStyle = skillColor;
+                                                        drawGuiRect(x, y + (height * 2) / 3, (width * skillAmount) / skillCap, (height * 1) / 3);
+                                                        // Dividers
+                                                        ctx.strokeStyle = color.black;
+                                                        ctx.lineWidth = 1;
+                                                        for (let j = 1; j < skillMax; j++) {
+                                                            let xPos = x + width * (j / skillCap);
+                                                            drawGuiLine(xPos, y + (height * 2) / 3, xPos, y + height);
+                                                        }
+                                                    } else {
+                                                        ctx.globalAlpha = .94;
+                                                        ctx.fillStyle = hudInk;
+                                                        ctx.fillRect(x, y, width, height);
+                                                        ctx.fillStyle = skillColor;
+                                                        ctx.fillRect(x, y, width, 4);
+                                                        ctx.fillStyle = "#47596a";
+                                                        ctx.fillRect(x + 4, y + height * .77, width - 8, height * .16);
+                                                        ctx.fillStyle = skillColor;
+                                                        ctx.fillRect(x + 4, y + height * .77, (width - 8) * skillAmount / skillCap, height * .16);
+                                                        ctx.globalAlpha = 1;
                                                     }
                                                     // Upgrade name
                                                     if (skillAmount !== skillMax && gui.points && (skillCap === skillMax || skillAmount !== skillCap)) {
-                                                        global.clickables.stat.place(9 - ticker, x * ratio, y * ratio, width * ratio, height * ratio);
+                                                        global.clickables.stat.place(9 - ticker, x, y, width, height);
                                                     }
-                                                    if (skillNameBottom) {
-                                                        drawText(skillNameBottom, x + width / 2, y + height * 0.55, height / 6, color.guiwhite, "center");
-                                                        drawText(skillNameTop, x + width / 2, y + height * 0.3, height / 6, color.guiwhite, "center");
+                                                    if (config.classicHud) {
+                                                        if (skillNameBottom) {
+                                                            drawText(skillNameBottom, x + width / 2, y + height * 0.55, height / 6, color.guiwhite, "center");
+                                                            drawText(skillNameTop, x + width / 2, y + height * 0.3, height / 6, color.guiwhite, "center");
+                                                        } else {
+                                                            drawText(skillNameTop, x + width / 2, y + height * 0.425, height / 6, color.guiwhite, "center");
+                                                        }
                                                     } else {
-                                                        drawText(skillNameTop, x + width / 2, y + height * 0.425, height / 6, color.guiwhite, "center");
+                                                        const half = !!skillNameBottom;
+                                                        const fontSize = height / 6;
+                                                        hudLabel(skillNameTop.join(" "), x + width / 2, y + height * (half ? .3 : .4), fontSize, width - 6, hudWhite, null);
+                                                        if (half) hudLabel(skillNameBottom.join(" "), x + width / 2, y + height * .54, fontSize, width - 6, hudWhite, null);
                                                     }
                                                     if (skillAmount > 0) {
                                                         drawText(skillAmount >= skillCap ? "MAX" : "+" + skillAmount, Math.round(x + width / 2) + 0.5, y + height * 1.3, height / 4, skillColor, "center");
                                                     }
                                                     // Border
-                                                    ctx.strokeStyle = color.black;
-                                                    ctx.globalAlpha = 1;
-                                                    ctx.lineWidth = 3;
-                                                    drawGuiLine(x, y + (height * 2) / 3, x + width, y + (height * 2) / 3);
-                                                    drawGuiRect(x, y, width, height, true);
+                                                    if (config.classicHud) {
+                                                        ctx.strokeStyle = color.black;
+                                                        ctx.globalAlpha = 1;
+                                                        ctx.lineWidth = 3;
+                                                        drawGuiLine(x, y + height * 2 / 3, x + width, y + height * 2 / 3);
+                                                        drawGuiRect(x, y, width, height, true);
+                                                    }
                                                     x += glide * (width + internalSpacing);
                                                     index++;
                                                 });
@@ -6926,93 +7245,93 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                 metrics.lastrender = getNow();
                             };
                         }();
+                        // Full-screen prompts use backing-buffer coordinates, independently of HUD zoom.
+                        function overlayPanel(height) {
+                            ctx.save();
+                            ctx.setTransform(1, 0, 0, 1, 0, 0);
+                            ctx.globalAlpha = 1;
+                            const scale = Math.min(global.ratio || 1, c.height / (height + 20), c.width / 310);
+                            const width = Math.min(492, c.width / scale - 22);
+                            const top = (c.height - height * scale) / 2;
+                            ctx.fillStyle = "#08131e99";
+                            ctx.fillRect(0, 0, c.width, c.height);
+                            ctx.translate(c.width / 2, top);
+                            ctx.scale(scale, scale);
+                            ctx.fillStyle = hudInk;
+                            ctx.fillRect(-width / 2, 0, width, height);
+                            ctx.fillStyle = hudAccent;
+                            ctx.fillRect(-width / 2, 0, width, 3);
+                            return { width, scale, top };
+                        }
+
+                        function drawNotice(title, message, hint) {
+                            const { width } = overlayPanel(160);
+                            hudLabel(title, 0, 40, 24, width - 30, hudAccent, null);
+                            hudLabel(message || "", 0, 82, 15, width - 30, hudWhite, null);
+                            hudLabel(hint || "", 0, 120, 13, width - 30, "#b9cad8", null);
+                            ctx.restore();
+                        }
+
                         let gameDrawDead = function () {
                             let getKills = function getKills() {
-                                let finalKills = [Math.round(global.finalKills[0].get()), Math.round(global.finalKills[1].get()), Math.round(global.finalKills[2].get())],
-                                    b = finalKills[0] + .5 * finalKills[1] + 3 * finalKills[2];
-                                // Use Unicode escapes to avoid mojibake if the file is served with a wrong charset.
-                                return (0 === b ? "\uD83C\uDF3C" : 4 > b ? "\uD83C\uDFAF" : 8 > b ? "\uD83D\uDCA5" : 15 > b ? "\uD83D\uDCA2" : 25 > b ? "\uD83D\uDD25" : 50 > b ? "\uD83D\uDCA3" : 75 > b ? "\uD83D\uDC7A" : 100 > b ? "\uD83C\uDF36\uFE0F" : "\uD83D\uDCAF") + (finalKills[0] || finalKills[1] || finalKills[2] ? " " + (finalKills[0] ? finalKills[0] + " kill" + (1 === finalKills[0] ? "" : "s") : "") + (finalKills[0] && finalKills[1] ? " and " : "") + (finalKills[1] ? finalKills[1] + " assist" + (1 === finalKills[1] ? "" : "s") : "") + ((finalKills[0] || finalKills[1]) && finalKills[2] ? " and " : "") + (finalKills[2] ? finalKills[2] + " boss" + (1 === finalKills[2] ? "" : "es") + " defeated" : "") : " A true pacifist") + ".";
+                                const [kills, assists, bosses] = global.finalKills.map(value => Math.round(value.get()));
+                                const parts = [];
+                                if (kills) parts.push(kills + (kills === 1 ? " kill" : " kills"));
+                                if (assists) parts.push(assists + (assists === 1 ? " assist" : " assists"));
+                                if (bosses) parts.push(bosses + (bosses === 1 ? " boss defeated" : " bosses defeated"));
+                                return parts.join(" · ") || "No kills";
                             },
                                 getDeath = function getDeath() {
                                     let txt = "";
                                     if (global.finalKillers.length) {
-                                        txt = "\uD83D\uDD2A Killed by";
-                                        for (let i = 0; i < global.finalKillers.length; i++) txt += " " + util.addArticle(mockups[global.finalKillers[i]].name) + " and";
+                                        txt = "Killed by";
+                                        for (let i = 0; i < global.finalKillers.length; i++) txt += " " + util.addArticle(mockups[global.finalKillers[i]]?.name || "unknown tank") + " and";
                                         txt = txt.slice(0, -4) + ".";
-                                    } else txt += "\uD83D\uDD2A Well that was kinda dumb, huh?";
+                                    } else txt = global.deathSplash[global.deathSplashChoice] || "Run ended";
                                     return txt;
                                 };
                             return function () {
                                 if (window.__woomyAds && window.__woomyAds.markDeath) window.__woomyAds.markDeath(global.diedAt);
-                                clearScreen(color.black, .25);
-                                let x = global.screenWidth / 2,
-                                    y = global.screenHeight / 2 - 50,
-                                    picture = getEntityImageFromMockup(gui.type, gui.color),
-                                    len = 140,
-                                    position = mockups[gui.type].position,
-                                    scale = len / position.axis,
-                                    xx = global.screenWidth / 2 - scale * position.middle.x * .707,
-                                    yy = global.screenHeight / 2 - 35 + scale * position.middle.x * .707,
-                                    delay = Math.ceil((global.diedAt + 3e1 - Date.now()) / 1000);
-                                drawEntity(xx - 190 - len / 2, yy - 10, picture, 1.5, 1, .5 * scale / picture.realSize, -Math.PI / 4, 1);
-                                drawText(global.deathSplash[global.deathSplashChoice], x, y - 80, 8, color.guiwhite, "center");
-                                drawText("Lv" + gui.skill.getLevel() + " " + mockups[gui.type].name, x - 170, y - 30, 24, color.guiwhite);
-                                drawText("Final Score: " + util.formatLargeNumber(Math.round(global.finalScore.get())), x - 170, y + 25, 50, color.guiwhite);
-                                                                drawText("Died on: " + new Date(global.finalScoreTimestamp).toLocaleString(), x - 170, y + 52, 14, color.guiwhite);
-                                                               drawText("\u231A Survived for " + util.formatTime(Math.round(global.finalLifetime.get())) + ".", x - 170, y + 77, 16, color.guiwhite);
-                                drawText(getKills(), x - 170, y + 99, 16, color.guiwhite);
-                                drawText(getDeath(), x - 170, y + 121, 16, color.guiwhite);
-                                if (global.finalTokenType) drawText("A token was used in this run (" + global.finalTokenType + ").", x - 170, y + 143, 16, color.guiwhite);
-                                drawText(delay > 0 ? "Respawn in " + delay + " second" + (delay === 1 ? "" : "s") + "." : "Press enter to respawn!", x, y + (global.finalTokenType ? 169 : 147), 16, color.guiwhite, "center");
-                                const bw = 150,
-                                    bh = 36,
-                                    bx = x - bw / 2,
-                                     by = y + (global.finalTokenType ? 194 : 172);
-                                global.deathBackButton = { x: bx, y: by, w: bw, h: bh };
-                                ctx.save();
-                                ctx.globalAlpha = 0.75;
-                                ctx.fillStyle = "#222222";
-                                ctx.strokeStyle = "#dddddd";
-                                ctx.lineWidth = 2;
-                                ctx.fillRect(bx, by, bw, bh);
-                                ctx.strokeRect(bx, by, bw, bh);
+                                const { width, scale, top } = overlayPanel(320);
+                                const inner = width - 32;
+                                const delay = global.mobile ? 0 : Math.ceil((global.diedAt + 3000 - Date.now()) / 1000);
+                                const tank = mockups[gui.type];
+                                drawPreview(gui.type, gui.color, -width / 2 + 38, 41, 42, -Math.PI / 4, true);
+                                hudLabel("Level " + gui.skill.getLevel() + " · " + (tank?.name || "Tank"), 0, 38, 18, width - 130, hudWhite, null);
+                                hudLabel(util.formatLargeNumber(Math.round(global.finalScore.get())) + " points", 0, 86, 31, inner, hudAccent, null);
+                                hudLabel("Survived " + util.formatTime(Math.round(global.finalLifetime.get())), 0, 122, 15, inner, hudWhite, null);
+                                hudLabel(getKills(), 0, 148, 14, inner, hudWhite, null);
+                                hudLabel(getDeath(), 0, 173, 14, inner, hudWhite, null);
+                                const timestamp = new Date(global.finalScoreTimestamp).toLocaleString();
+                                hudLabel(timestamp + (global.finalTokenType ? " · " + global.finalTokenType : ""), 0, 200, 12, inner, "#b9cad8", null);
+                                const prompt = delay > 0 ? "Respawn in " + delay + "s" : global.mobile ? "Tap to respawn" : "Press Enter to respawn";
+                                hudLabel(prompt, 0, 233, 16, inner, "#67e2ab", null);
+                                ctx.fillStyle = "#2a4053";
+                                ctx.fillRect(-88, 258, 176, 44);
+                                hudLabel("Back to menu", 0, 280, 15, 158, hudWhite, null);
+                                global.deathBackButton = { x: c.width / 2 - 88 * scale, y: top + 258 * scale, w: 176 * scale, h: 44 * scale };
                                 ctx.restore();
-                                drawText("Back", x, by + 24, 18, color.guiwhite, "center");
                             };
                         }();
                         let gameDrawBeforeStart = function () {
                             let splash = global.tipSplash[Math.floor(Math.random() * global.tipSplash.length)];
                             return function () {
-                                clearScreen(color.white, .5);
-                                drawText("Connecting...", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                                drawText(global.message, global.screenWidth / 2, global.screenHeight / 2 + 30, 15, color.lgreen, "center");
-                                drawText(splash, global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                                drawNotice("Connecting…", global.message, splash);
                             };
                         }();
                         //
                         let gameDrawDisconnected = function () {
                             return function () {
-                                let alphaColor = global.arenaClosed ? color.yellow : color.red,
-                                    offset = global.died ? 120 : 0;
-                                clearScreen(mixColors(alphaColor, color.guiblack, .3), .25);
-                                drawText("\uD83D\uDC80 Disconnected \uD83D\uDC80", global.screenWidth / 2, global.screenHeight / 2 + offset, 30, color.guiwhite, "center");
-                                drawText(global.message, global.screenWidth / 2, global.screenHeight / 2 + 30 + offset, 15, alphaColor, "center");
-                                if (global.arenaClosed) drawText(global.closingSplash || "", global.screenWidth / 2, global.screenHeight / 2 + 45 + offset, 15, alphaColor, "center");
+                                drawNotice(global.arenaClosed ? "Arena closed" : "Disconnected", global.message, global.closingSplash);
                             };
                         }();
                         let gameDrawError = function (error) {
                             console.error(error);
                             console.error(error.stack)
-                            let offset = global.died ? 120 : 0;
-                            clearScreen(mixColors(color.orange, color.guiblack, .3), .25);
-                            drawText("Client Error", global.screenWidth / 2, global.screenHeight / 2 + offset, 30, color.red, "center");
-                            drawText(error, global.screenWidth / 2, global.screenHeight / 2 + 30 + offset, 15, color.red, "center");
-                            drawText("Please take a screenshot and report this to a dev", global.screenWidth / 2, global.screenHeight / 2 + 45 + offset, 15, color.red, "center");
+                            drawNotice("Client error", String(error), "Send a screenshot to the developers.");
                         };
                         let gameDrawLoadingMockups = function () {
-                            clearScreen(color.white, 1);
-                            drawText("Loading mockups...", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                            drawText("This may take a while!", global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                            drawNotice("Loading tanks…", "Preparing the arena");
                         };
                         let gameDrawQueue = function () {
                             let splash = global.tipSplash[Math.floor(Math.random() * global.tipSplash.length)],
@@ -7024,20 +7343,16 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                 }
                                 renderTimes++;
                                 metrics.latency = 0;
-                                clearScreen(color.white, .5);
-                                drawText("You are in queue for a 1v1 battle!", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                                drawText(splash, global.screenWidth / 2, global.screenHeight / 2 + 30, 15, color.lgreen, "center");
-                                drawText("You've been in the queue for " + util.formatTime(Math.round((Date.now() - global.queueStart) / 1000)), global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                                drawNotice("Waiting for a 1v1", "In queue for " + util.formatTime(Math.round((Date.now() - global.queueStart) / 1000)), splash);
                             }
                         }();
                         let gameDrawRankedResults = function () {
                             return function () {
-                                clearScreen(color.white, .5);
                                 renderTimes++;
                                 metrics.latency = 0;
-                                drawText(global.matchResults.won === 2 ? "It was a draw!" : "You " + (global.matchResults.won ? "won" : "lost") + "!", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                                drawText(global.matchResults.message, global.screenWidth / 2, global.screenHeight / 2 + 30, 15, color.lgreen, "center");
-                                drawText("Press enter to rejoin the queue!", global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                                const outcome = global.matchResults.won;
+                                drawNotice(outcome === 2 ? "Draw" : outcome ? "You won!" : "You lost", global.matchResults.message,
+                                    global.mobile ? "Tap to queue again" : "Press Enter to queue again");
                             }
                         }();
 
@@ -7596,10 +7911,9 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                             }
                             getTouchPosition(touch) {
                                 const rect = this.cv.getBoundingClientRect();
-                                // Use current render dimensions: mobile browser chrome and rotation can resize
-                                // the viewport before the canvas backing buffer is refreshed.
-                                const width = global.screenWidth || this.cv.width;
-                                const height = global.screenHeight || this.cv.height;
+                                // Map CSS coordinates into the same buffer as the rendered hitboxes.
+                                const width = this.cv.width;
+                                const height = this.cv.height;
                                 return {
                                     x: (touch.clientX - rect.left) * width / rect.width,
                                     y: (touch.clientY - rect.top) * height / rect.height
@@ -7912,12 +8226,8 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                         this.mouse.down = true;
                                         if (global.died && global.deathBackButton) {
                                             const b = global.deathBackButton;
-                                            if (
-                                                this.mouse.x >= b.x &&
-                                                this.mouse.x <= b.x + b.w &&
-                                                this.mouse.y >= b.y &&
-                                                this.mouse.y <= b.y + b.h
-                                            ) {
+                                            const point = this.parent.getTouchPosition(mouse);
+                                            if (point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h) {
                                                 window.backToMenu && window.backToMenu();
                                                 return;
                                             }
@@ -8028,22 +8338,19 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                 for (let touch of e.changedTouches) {
                                     let mpos = this.parent.getTouchPosition(touch);
                                     let id = touch.identifier;
-                                    // Upgrade/stat hitboxes are drawn in the mobile GUI's 1.4x coordinate
-                                    // space. Joysticks/mobile buttons use the unscaled canvas coordinates.
-                                    let uiMpos = { x: mpos.x * 1.4, y: mpos.y * 1.4 };
                                     let mobileClickIndex = global.clickables.mobileClicks.check(mpos);
                                     if (mobileClickIndex !== -1) {
                                         this.parent.handleMobileButton(mobileClickIndex);
                                         continue;
                                     }
-                                    let statIndex = global.clickables.stat.check(uiMpos);
+                                    let statIndex = global.clickables.stat.check(mpos);
                                     if (statIndex !== -1) this.parent.socket.talk('x', statIndex);
-                                    else if (global.clickables.skipUpgrades.check(uiMpos) !== -1) global.clearUpgrades();
+                                    else if (global.clickables.skipUpgrades.check(mpos) !== -1) global.clearUpgrades();
                                     else {
-                                        let index = global.clickables.carrier.check(uiMpos);
+                                        let index = global.clickables.carrier.check(mpos);
                                         if (index !== -1) {
                                             global.carrierUI.buttons[index].click();
-                                        } else if (index = global.clickables.upgrade.check(uiMpos), index !== -1) {
+                                        } else if (index = global.clickables.upgrade.check(mpos), index !== -1) {
                                             this.parent.socket.talk("U", index);
                                         } else {
                                             const radius = Math.min(this.parent.cv.width * 0.6, this.parent.cv.height * 0.12);
