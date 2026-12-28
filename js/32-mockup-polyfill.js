@@ -6521,7 +6521,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             x = global.screenWidth / 2,
                                             y = 20,
                                             fill;
-                                        if (global.mobile) y += (global.canSkill ? ((alcoveSize / 3 + spacing) / 1.4) * statMenu.get() : 0) + (global.canUpgrade ? ((alcoveSize / 2 + spacing) / 1.4) * upgradeMenu.get() : 0);
+                                        if (global.mobile && config.classicHud) y += (global.canSkill ? ((alcoveSize / 3 + spacing) / 1.4) * statMenu.get() : 0) + (global.canUpgrade ? ((alcoveSize / 2 + spacing) / 1.4) * upgradeMenu.get() : 0);
                                         for (let i = messages.length - 1; i >= 0; i--) {
                                             let msg = messages[i],
                                                 txt = msg.text,
@@ -6534,13 +6534,29 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 ctx.globalAlpha = Math.min(1, msg.alpha);
                                                 drawText(text, x, y + height / 2, height - 4, color.guiwhite, "center", 1);
                                             } else {
-                                                const width = Math.min(global.screenWidth - 32, msg.len + 22);
+                                                const limit = global.mobile ? global.screenWidth * .4 : global.screenWidth - 32;
+                                                const width = Math.min(limit, msg.len + 22);
+                                                let split = 0;
+                                                if (global.mobile && msg.len + 22 > limit) {
+                                                    if (msg.splitAt == null) {
+                                                        const mid = text.length >> 1;
+                                                        const before = text.lastIndexOf(" ", mid);
+                                                        const after = text.indexOf(" ", mid);
+                                                        msg.splitAt = after < 0 || (before > 0 && mid - before <= after - mid) ? before : after;
+                                                    }
+                                                    split = Math.max(0, msg.splitAt);
+                                                }
                                                 ctx.globalAlpha = Math.min(.9, msg.alpha);
                                                 ctx.fillStyle = hudInk;
-                                                ctx.fillRect(x - width / 2, y, width, height);
+                                                const boxHeight = split ? height * 2 : height;
+                                                ctx.fillRect(x - width / 2, y, width, boxHeight);
                                                 ctx.fillStyle = fill || hudAccent;
-                                                ctx.fillRect(x - width / 2, y, 3, height);
-                                                hudLabel(text, x, y + height / 2, height - 5, width - 13, hudWhite, null);
+                                                ctx.fillRect(x - width / 2, y, 3, boxHeight);
+                                                if (split) {
+                                                    hudLabel(text.slice(0, split), x, y + height / 2, height - 5, width - 13, hudWhite, null);
+                                                    y += height;
+                                                }
+                                                hudLabel(split ? text.slice(split + 1) : text, x, y + height / 2, height - 5, width - 13, hudWhite, null);
                                             }
                                             y += vspacing + height;
                                             if (msg.status > 1) y -= (vspacing + height) * (1 - Math.sqrt(msg.alpha));
@@ -7229,93 +7245,93 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                 metrics.lastrender = getNow();
                             };
                         }();
+                        // Full-screen prompts use backing-buffer coordinates, independently of HUD zoom.
+                        function overlayPanel(height) {
+                            ctx.save();
+                            ctx.setTransform(1, 0, 0, 1, 0, 0);
+                            ctx.globalAlpha = 1;
+                            const scale = Math.min(global.ratio || 1, c.height / (height + 20), c.width / 310);
+                            const width = Math.min(492, c.width / scale - 22);
+                            const top = (c.height - height * scale) / 2;
+                            ctx.fillStyle = "#08131e99";
+                            ctx.fillRect(0, 0, c.width, c.height);
+                            ctx.translate(c.width / 2, top);
+                            ctx.scale(scale, scale);
+                            ctx.fillStyle = hudInk;
+                            ctx.fillRect(-width / 2, 0, width, height);
+                            ctx.fillStyle = hudAccent;
+                            ctx.fillRect(-width / 2, 0, width, 3);
+                            return { width, scale, top };
+                        }
+
+                        function drawNotice(title, message, hint) {
+                            const { width } = overlayPanel(160);
+                            hudLabel(title, 0, 40, 24, width - 30, hudAccent, null);
+                            hudLabel(message || "", 0, 82, 15, width - 30, hudWhite, null);
+                            hudLabel(hint || "", 0, 120, 13, width - 30, "#b9cad8", null);
+                            ctx.restore();
+                        }
+
                         let gameDrawDead = function () {
                             let getKills = function getKills() {
-                                let finalKills = [Math.round(global.finalKills[0].get()), Math.round(global.finalKills[1].get()), Math.round(global.finalKills[2].get())],
-                                    b = finalKills[0] + .5 * finalKills[1] + 3 * finalKills[2];
-                                // Use Unicode escapes to avoid mojibake if the file is served with a wrong charset.
-                                return (0 === b ? "\uD83C\uDF3C" : 4 > b ? "\uD83C\uDFAF" : 8 > b ? "\uD83D\uDCA5" : 15 > b ? "\uD83D\uDCA2" : 25 > b ? "\uD83D\uDD25" : 50 > b ? "\uD83D\uDCA3" : 75 > b ? "\uD83D\uDC7A" : 100 > b ? "\uD83C\uDF36\uFE0F" : "\uD83D\uDCAF") + (finalKills[0] || finalKills[1] || finalKills[2] ? " " + (finalKills[0] ? finalKills[0] + " kill" + (1 === finalKills[0] ? "" : "s") : "") + (finalKills[0] && finalKills[1] ? " and " : "") + (finalKills[1] ? finalKills[1] + " assist" + (1 === finalKills[1] ? "" : "s") : "") + ((finalKills[0] || finalKills[1]) && finalKills[2] ? " and " : "") + (finalKills[2] ? finalKills[2] + " boss" + (1 === finalKills[2] ? "" : "es") + " defeated" : "") : " A true pacifist") + ".";
+                                const [kills, assists, bosses] = global.finalKills.map(value => Math.round(value.get()));
+                                const parts = [];
+                                if (kills) parts.push(kills + (kills === 1 ? " kill" : " kills"));
+                                if (assists) parts.push(assists + (assists === 1 ? " assist" : " assists"));
+                                if (bosses) parts.push(bosses + (bosses === 1 ? " boss defeated" : " bosses defeated"));
+                                return parts.join(" · ") || "No kills";
                             },
                                 getDeath = function getDeath() {
                                     let txt = "";
                                     if (global.finalKillers.length) {
-                                        txt = "\uD83D\uDD2A Killed by";
-                                        for (let i = 0; i < global.finalKillers.length; i++) txt += " " + util.addArticle(mockups[global.finalKillers[i]].name) + " and";
+                                        txt = "Killed by";
+                                        for (let i = 0; i < global.finalKillers.length; i++) txt += " " + util.addArticle(mockups[global.finalKillers[i]]?.name || "unknown tank") + " and";
                                         txt = txt.slice(0, -4) + ".";
-                                    } else txt += "\uD83D\uDD2A Well that was kinda dumb, huh?";
+                                    } else txt = global.deathSplash[global.deathSplashChoice] || "Run ended";
                                     return txt;
                                 };
                             return function () {
                                 if (window.__woomyAds && window.__woomyAds.markDeath) window.__woomyAds.markDeath(global.diedAt);
-                                clearScreen(color.black, .25);
-                                let x = global.screenWidth / 2,
-                                    y = global.screenHeight / 2 - 50,
-                                    picture = getEntityImageFromMockup(gui.type, gui.color),
-                                    len = 140,
-                                    position = mockups[gui.type].position,
-                                    scale = len / position.axis,
-                                    xx = global.screenWidth / 2 - scale * position.middle.x * .707,
-                                    yy = global.screenHeight / 2 - 35 + scale * position.middle.x * .707,
-                                    delay = Math.ceil((global.diedAt + 3e1 - Date.now()) / 1000);
-                                drawEntity(xx - 190 - len / 2, yy - 10, picture, 1.5, 1, .5 * scale / picture.realSize, -Math.PI / 4, 1);
-                                drawText(global.deathSplash[global.deathSplashChoice], x, y - 80, 8, color.guiwhite, "center");
-                                drawText("Lv" + gui.skill.getLevel() + " " + mockups[gui.type].name, x - 170, y - 30, 24, color.guiwhite);
-                                drawText("Final Score: " + util.formatLargeNumber(Math.round(global.finalScore.get())), x - 170, y + 25, 50, color.guiwhite);
-                                                                drawText("Died on: " + new Date(global.finalScoreTimestamp).toLocaleString(), x - 170, y + 52, 14, color.guiwhite);
-                                                               drawText("\u231A Survived for " + util.formatTime(Math.round(global.finalLifetime.get())) + ".", x - 170, y + 77, 16, color.guiwhite);
-                                drawText(getKills(), x - 170, y + 99, 16, color.guiwhite);
-                                drawText(getDeath(), x - 170, y + 121, 16, color.guiwhite);
-                                if (global.finalTokenType) drawText("A token was used in this run (" + global.finalTokenType + ").", x - 170, y + 143, 16, color.guiwhite);
-                                drawText(delay > 0 ? "Respawn in " + delay + " second" + (delay === 1 ? "" : "s") + "." : "Press enter to respawn!", x, y + (global.finalTokenType ? 169 : 147), 16, color.guiwhite, "center");
-                                const bw = 150,
-                                    bh = 36,
-                                    bx = x - bw / 2,
-                                     by = y + (global.finalTokenType ? 194 : 172);
-                                global.deathBackButton = { x: bx, y: by, w: bw, h: bh };
-                                ctx.save();
-                                ctx.globalAlpha = 0.75;
-                                ctx.fillStyle = "#222222";
-                                ctx.strokeStyle = "#dddddd";
-                                ctx.lineWidth = 2;
-                                ctx.fillRect(bx, by, bw, bh);
-                                ctx.strokeRect(bx, by, bw, bh);
+                                const { width, scale, top } = overlayPanel(320);
+                                const inner = width - 32;
+                                const delay = global.mobile ? 0 : Math.ceil((global.diedAt + 3000 - Date.now()) / 1000);
+                                const tank = mockups[gui.type];
+                                drawPreview(gui.type, gui.color, -width / 2 + 38, 41, 42, -Math.PI / 4, true);
+                                hudLabel("Level " + gui.skill.getLevel() + " · " + (tank?.name || "Tank"), 0, 38, 18, width - 130, hudWhite, null);
+                                hudLabel(util.formatLargeNumber(Math.round(global.finalScore.get())) + " points", 0, 86, 31, inner, hudAccent, null);
+                                hudLabel("Survived " + util.formatTime(Math.round(global.finalLifetime.get())), 0, 122, 15, inner, hudWhite, null);
+                                hudLabel(getKills(), 0, 148, 14, inner, hudWhite, null);
+                                hudLabel(getDeath(), 0, 173, 14, inner, hudWhite, null);
+                                const timestamp = new Date(global.finalScoreTimestamp).toLocaleString();
+                                hudLabel(timestamp + (global.finalTokenType ? " · " + global.finalTokenType : ""), 0, 200, 12, inner, "#b9cad8", null);
+                                const prompt = delay > 0 ? "Respawn in " + delay + "s" : global.mobile ? "Tap to respawn" : "Press Enter to respawn";
+                                hudLabel(prompt, 0, 233, 16, inner, "#67e2ab", null);
+                                ctx.fillStyle = "#2a4053";
+                                ctx.fillRect(-88, 258, 176, 44);
+                                hudLabel("Back to menu", 0, 280, 15, 158, hudWhite, null);
+                                global.deathBackButton = { x: c.width / 2 - 88 * scale, y: top + 258 * scale, w: 176 * scale, h: 44 * scale };
                                 ctx.restore();
-                                drawText("Back", x, by + 24, 18, color.guiwhite, "center");
                             };
                         }();
                         let gameDrawBeforeStart = function () {
                             let splash = global.tipSplash[Math.floor(Math.random() * global.tipSplash.length)];
                             return function () {
-                                clearScreen(color.white, .5);
-                                drawText("Connecting...", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                                drawText(global.message, global.screenWidth / 2, global.screenHeight / 2 + 30, 15, color.lgreen, "center");
-                                drawText(splash, global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                                drawNotice("Connecting…", global.message, splash);
                             };
                         }();
                         //
                         let gameDrawDisconnected = function () {
                             return function () {
-                                let alphaColor = global.arenaClosed ? color.yellow : color.red,
-                                    offset = global.died ? 120 : 0;
-                                clearScreen(mixColors(alphaColor, color.guiblack, .3), .25);
-                                drawText("\uD83D\uDC80 Disconnected \uD83D\uDC80", global.screenWidth / 2, global.screenHeight / 2 + offset, 30, color.guiwhite, "center");
-                                drawText(global.message, global.screenWidth / 2, global.screenHeight / 2 + 30 + offset, 15, alphaColor, "center");
-                                if (global.arenaClosed) drawText(global.closingSplash || "", global.screenWidth / 2, global.screenHeight / 2 + 45 + offset, 15, alphaColor, "center");
+                                drawNotice(global.arenaClosed ? "Arena closed" : "Disconnected", global.message, global.closingSplash);
                             };
                         }();
                         let gameDrawError = function (error) {
                             console.error(error);
                             console.error(error.stack)
-                            let offset = global.died ? 120 : 0;
-                            clearScreen(mixColors(color.orange, color.guiblack, .3), .25);
-                            drawText("Client Error", global.screenWidth / 2, global.screenHeight / 2 + offset, 30, color.red, "center");
-                            drawText(error, global.screenWidth / 2, global.screenHeight / 2 + 30 + offset, 15, color.red, "center");
-                            drawText("Please take a screenshot and report this to a dev", global.screenWidth / 2, global.screenHeight / 2 + 45 + offset, 15, color.red, "center");
+                            drawNotice("Client error", String(error), "Send a screenshot to the developers.");
                         };
                         let gameDrawLoadingMockups = function () {
-                            clearScreen(color.white, 1);
-                            drawText("Loading mockups...", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                            drawText("This may take a while!", global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                            drawNotice("Loading tanks…", "Preparing the arena");
                         };
                         let gameDrawQueue = function () {
                             let splash = global.tipSplash[Math.floor(Math.random() * global.tipSplash.length)],
@@ -7327,20 +7343,16 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                 }
                                 renderTimes++;
                                 metrics.latency = 0;
-                                clearScreen(color.white, .5);
-                                drawText("You are in queue for a 1v1 battle!", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                                drawText(splash, global.screenWidth / 2, global.screenHeight / 2 + 30, 15, color.lgreen, "center");
-                                drawText("You've been in the queue for " + util.formatTime(Math.round((Date.now() - global.queueStart) / 1000)), global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                                drawNotice("Waiting for a 1v1", "In queue for " + util.formatTime(Math.round((Date.now() - global.queueStart) / 1000)), splash);
                             }
                         }();
                         let gameDrawRankedResults = function () {
                             return function () {
-                                clearScreen(color.white, .5);
                                 renderTimes++;
                                 metrics.latency = 0;
-                                drawText(global.matchResults.won === 2 ? "It was a draw!" : "You " + (global.matchResults.won ? "won" : "lost") + "!", global.screenWidth / 2, global.screenHeight / 2, 30, color.guiwhite, "center");
-                                drawText(global.matchResults.message, global.screenWidth / 2, global.screenHeight / 2 + 30, 15, color.lgreen, "center");
-                                drawText("Press enter to rejoin the queue!", global.screenWidth / 2, global.screenHeight / 2 + 75, 15, color.guiwhite, "center");
+                                const outcome = global.matchResults.won;
+                                drawNotice(outcome === 2 ? "Draw" : outcome ? "You won!" : "You lost", global.matchResults.message,
+                                    global.mobile ? "Tap to queue again" : "Press Enter to queue again");
                             }
                         }();
 
@@ -8214,12 +8226,8 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                         this.mouse.down = true;
                                         if (global.died && global.deathBackButton) {
                                             const b = global.deathBackButton;
-                                            if (
-                                                this.mouse.x >= b.x &&
-                                                this.mouse.x <= b.x + b.w &&
-                                                this.mouse.y >= b.y &&
-                                                this.mouse.y <= b.y + b.h
-                                            ) {
+                                            const point = this.parent.getTouchPosition(mouse);
+                                            if (point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h) {
                                                 window.backToMenu && window.backToMenu();
                                                 return;
                                             }
