@@ -1950,30 +1950,82 @@
                         // The HUD only rotates whole previews. Render each model once, then rotate
                         // its bitmap around the mockup's visual center, not the tank's body.
                         const hudPreviews = new Map();
+                        // Sheets contain only geometry, indexed by the same IDs as gui.upgrades.
+                        // Resolve the current palette once, then rasterize once for cheap rotation.
+                        const sheets = new Map();
+                        function loadSymbol(index) {
+                            const group = index >> 9;
+                            if (!sheets.has(group)) {
+                                const request = fetch("resources/upgrades/" + group + ".svg")
+                                    .then(response => {
+                                        if (!response.ok) throw Error(response.status);
+                                        return response.text();
+                                    }).catch(() => "");
+                                sheets.set(group, request);
+                            }
+                            return sheets.get(group).then(sheet => {
+                                const start = sheet.indexOf('<symbol id="t' + index + '" ');
+                                if (start === -1) return null;
+                                return sheet.slice(sheet.indexOf(">", start) + 1, sheet.indexOf("</symbol>", start));
+                            });
+                        }
+
+                        async function prepareCard(tile, index, team) {
+                            const body = await loadSymbol(index);
+                            if (!body) return false;
+                            const paths = body.replace(/var\(--([FS])(team|\d+), #839bb0\)/g, (_, paint, id) => {
+                                const base = getColor(id === "team" ? team : Number(id));
+                                const shade = (paint === "S") !== !!config.neon ? getColorDark(base) : base;
+                                return String(shade).replace(/["<>&]/g, "");
+                            });
+                            const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 96 96" ' +
+                                'paint-order="stroke fill" stroke-linejoin="round" stroke-width="' +
+                                Math.max(config.mininumBorderChunk, config.borderChunk) + '">' + paths + '</svg>';
+                            const image = new Image();
+                            image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+                            await image.decode();
+                            const canvas = document.createElement("canvas");
+                            canvas.width = canvas.height = 192;
+                            canvas.getContext("2d").drawImage(image, 0, 0);
+                            tile.canvas = canvas;
+                            return true;
+                        }
+
+                        function renderFallback(tile, index, team, small) {
+                            const picture = getEntityImageFromMockup(index, team);
+                            const position = tile.model.position;
+                            const scale = tile.diameter / (position.axis || 3);
+                            const canvas = document.createElement("canvas");
+                            canvas.width = canvas.height = small ? 72 : 192;
+                            const brush = canvas.getContext("2d");
+                            brush.scale(canvas.width / tile.side, canvas.height / tile.side);
+                            brush.lineCap = brush.lineJoin = "round";
+                            const ratio = small ? 1 / scale : 1;
+                            drawEntity(tile.side / 2 - scale * (position.middle?.x || 0), tile.side / 2,
+                                picture, ratio, 1, scale / (picture.size * ratio), 0, true, brush);
+                            tile.canvas = canvas;
+                        }
+
                         function drawPreview(index, team, x, y, diameter, rotation, small = false) {
                             const model = mockups[index];
+                            if (!model) return;
                             const key = index + ":" + team + (small ? ":mini" : ":card");
                             let tile = hudPreviews.get(key);
-                            if (!tile || tile.model !== model || tile.diameter !== diameter) {
-                                const picture = getEntityImageFromMockup(index, team);
-                                const scale = diameter / model.position.axis;
-                                const side = Math.ceil(diameter * 1.5 + 12);
-                                const canvas = document.createElement("canvas");
-                                canvas.width = canvas.height = Math.min(256, side * 2);
-                                const brush = canvas.getContext("2d");
-                                brush.scale(canvas.width / side, canvas.height / side);
-                                brush.lineCap = brush.lineJoin = "round";
-                                const ratio = small ? 1 / scale : 1;
-                                drawEntity(side / 2 - scale * model.position.middle.x, side / 2,
-                                    picture, ratio, 1, scale / (picture.size * ratio), 0, true, brush);
-                                tile = { canvas, side, model, diameter };
+                            if (!tile || tile.model !== model) {
+                                tile = { model, diameter, side: diameter * 1.6 };
                                 if (hudPreviews.size >= 128) hudPreviews.delete(hudPreviews.keys().next().value);
                                 hudPreviews.set(key, tile);
+                                if (small) renderFallback(tile, index, team, true);
+                                else prepareCard(tile, index, team).catch(() => false).then(ok => {
+                                    if (!ok && hudPreviews.get(key) === tile) renderFallback(tile, index, team, false);
+                                });
                             }
+                            if (!tile.canvas) return;
+                            const side = diameter * 1.6;
                             ctx.save();
                             ctx.translate(x, y);
                             ctx.rotate(rotation);
-                            ctx.drawImage(tile.canvas, -tile.side / 2, -tile.side / 2, tile.side, tile.side);
+                            ctx.drawImage(tile.canvas, -side / 2, -side / 2, side, side);
                             ctx.restore();
                         }
 
@@ -2452,6 +2504,7 @@
                                 new Setting("shieldbars", "Split Health Bars", "boolean", false);
                                 new Setting("fancyAnimations", "Fancy Animations", "boolean", true, () => global.gameStart && resizeEvent());
                                 new Setting("useFourRows", "Four Upgrade Rows", "boolean", false);
+                                new Setting("classicHud", "Classic HUD", "boolean", false);
                                 new Setting("roundUpgrades", "Round Upgrades", "boolean", false);
                                 new Setting("disableMessages", "Disable Messages", "boolean", false);
                                 new Setting("centerTank", "Center Tank", "boolean", false);
@@ -5675,6 +5728,80 @@
                             };
                         }();
 
+                        const hudInk = "#203355";
+                        const cardColors = ["#91e4ff", "#ffda79", "#a4efa0", "#ffacac", "#c5b1ff", "#87eaca"];
+
+                        function hudLabel(text, x, y, size, width, fill, outline = hudInk, font = "Lilita, Ubuntu, sans-serif") {
+                            ctx.font = (size + config.fontSizeBoost) + "px " + font;
+                            ctx.textAlign = "center";
+                            ctx.textBaseline = "middle";
+                            ctx.lineJoin = "round";
+                            ctx.fillStyle = fill;
+                            if (outline) {
+                                ctx.strokeStyle = outline;
+                                ctx.lineWidth = 3;
+                                ctx.strokeText(text, x, y, width);
+                            }
+                            ctx.fillText(text, x, y, width);
+                        }
+
+                        // Static card faces and captions are painted once per slot, not once per frame.
+                        const faces = [];
+                        function drawUpgradeCard(index, slot, x, y, side, spin) {
+                            const hovered = !global.mobile && !global.died && !global.disconnected &&
+                                global.guiMouse.x >= x && global.guiMouse.x <= x + side &&
+                                global.guiMouse.y >= y && global.guiMouse.y <= y + side;
+                            let card = faces[slot];
+                            const name = mockups[index]?.name || "?";
+                            if (!card || card.name !== name || card.side !== side || card.boost !== config.fontSizeBoost) {
+                                const canvas = document.createElement("canvas");
+                                const width = side + 10;
+                                canvas.width = canvas.height = Math.min(256, Math.ceil(width * 2));
+                                const pen = canvas.getContext("2d");
+                                pen.scale(canvas.width / width, canvas.height / width);
+                                pen.translate(5, 3);
+                                function box(x, y, w, h, r, fill, border = false) {
+                                    pen.beginPath();
+                                    if (pen.roundRect) pen.roundRect(x, y, w, h, r);
+                                    else pen.rect(x, y, w, h);
+                                    pen.fillStyle = fill;
+                                    pen.fill();
+                                    if (border) {
+                                        pen.strokeStyle = hudInk;
+                                        pen.lineWidth = 3;
+                                        pen.stroke();
+                                    }
+                                }
+                                box(0, 3, side, side, 12, hudInk);
+                                box(0, 0, side, side, 12, cardColors[slot % cardColors.length], true);
+                                box(8, 4, side - 16, 3, 2, "#ffffff99");
+                                box(4, side * .76, side - 8, side * .24 - 4, 7, "#fff9e9");
+                                pen.font = (side * .125 + config.fontSizeBoost) + "px Lilita, Ubuntu, sans-serif";
+                                pen.textAlign = "center";
+                                pen.textBaseline = "middle";
+                                pen.fillStyle = hudInk;
+                                pen.fillText(name, side / 2, side * .87, side - 16);
+                                card = faces[slot] = { canvas, name, side, boost: config.fontSizeBoost };
+                            }
+                            ctx.drawImage(card.canvas, x - 5, y - 3, side + 10, side + 10);
+                            if (hovered) {
+                                ctx.strokeStyle = "#ffe458";
+                                ctx.lineWidth = 3;
+                                drawGuiRoundRect(x, y, side, side, 12, false, true);
+                            }
+                            drawPreview(index, gui.color, x + side / 2, y + side * .4, side * .58, spin);
+                        }
+
+                        function hudMeter(left, right, y, width, portion, fill) {
+                            drawBar(left, right, y, width + config.barChunk, hudInk);
+                            drawBar(left, right, y, width, "#617393");
+                            if (portion > 0) {
+                                const end = left + (right - left) * Math.min(1, portion);
+                                drawBar(left, end, y, width, fill);
+                                drawBar(left, end, y - width * .23, width * .2, "#ffffff59");
+                            }
+                        }
+
                         function drawHealth(x, y, instance, ratio, alpha) {
                             let fade = instance.render.status.getFade();
                             ctx.globalAlpha = fade * fade;
@@ -5689,7 +5816,21 @@
                                     ctx.globalAlpha = alpha * alpha * fade;
                                     size *= 1.1;
                                     let mixc = config.coloredHealthBars ? mixColors(getColor(instance.color), color.guiwhite, .5) : config.tintedHealth ? mixColors(color.lgreen, color.red, 1 - health) : color.lgreen;
-                                    if (config.shieldbars) {
+                                    if (!config.classicHud) {
+                                        const split = config.shieldbars && shield > .01;
+                                        const w = split ? 4 : 6;
+                                        drawBar(x - size, x + size, yy, (split ? 9 : w) + config.barChunk, hudInk);
+                                        if (health > .01) {
+                                            const end = x - size + 2 * size * health;
+                                            const row = split ? yy + 2 : yy;
+                                            drawBar(x - size, end, row, w, mixc);
+                                            if (!split) drawBar(x - size, end, row - 1.5, 1.5, "#ffffff77");
+                                        }
+                                        if (shield > .01) {
+                                            if (!split) ctx.globalAlpha *= .3 + shield * .3;
+                                            drawBar(x - size, x - size + 2 * size * shield, split ? yy - 2 : yy, w, color.teal);
+                                        }
+                                    } else if (config.shieldbars) {
                                         drawBar(x - size, x + size, yy, 6 + config.barChunk, color.black);
                                         if (shield) {
                                             if (health > 0.01) drawBar(x - size, x - size + 2 * size * health, yy + 1.5, 3, mixc);
@@ -6418,16 +6559,26 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             y = global.screenHeight - 20 - height,
                                             max = gui.leaderboard.display.length ? gui.leaderboard.display[0].score : false;
                                         ctx.lineWidth = 1;
-                                        drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
-                                        drawBar(x, x + len, y + height / 2, height - 3, color.grey);
-                                        drawBar(x, x + len * gui.skill.getProgress(), y + height / 2, height - 3.5, color.gold);
-                                        drawText("Level " + gui.skill.getLevel() + " " + mockups[gui.type].name, x + len / 2, y + height / 2, height - 4, color.guiwhite, "center", 1);
+                                        if (config.classicHud) {
+                                            drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
+                                            drawBar(x, x + len, y + height / 2, height - 3, color.grey);
+                                            drawBar(x, x + len * gui.skill.getProgress(), y + height / 2, height - 3.5, color.gold);
+                                            drawText("Level " + gui.skill.getLevel() + " " + mockups[gui.type].name, x + len / 2, y + height / 2, height - 4, color.guiwhite, "center", 1);
+                                        } else {
+                                            hudMeter(x, x + len, y + height / 2, height - 2, gui.skill.getProgress(), color.gold);
+                                            hudLabel("Level " + gui.skill.getLevel() + " " + mockups[gui.type].name, x + len / 2, y + height / 2, height - 4, len, "#fff9e9");
+                                        }
                                         height = 14;
                                         y -= height + spacing;
-                                        drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3 + config.barChunk, color.black);
-                                        drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3, color.grey);
-                                        drawBar(x + len * .1, x + len * (0.1 + .8 * (max ? Math.min(1, gui.skill.getScore() / max) : 1)), y + height / 2, height - 3.5, color.green);
-                                        drawText("Score: " + util.formatLargeNumber(Math.round(gui.skill.getScore())), x + len / 2, y + height / 2, height - 2, color.guiwhite, "center", 1);
+                                        if (config.classicHud) {
+                                            drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3 + config.barChunk, color.black);
+                                            drawBar(x + len * .1, x + len * .9, y + height / 2, height - 3, color.grey);
+                                            drawBar(x + len * .1, x + len * (0.1 + .8 * (max ? Math.min(1, gui.skill.getScore() / max) : 1)), y + height / 2, height - 3.5, color.green);
+                                            drawText("Score: " + util.formatLargeNumber(Math.round(gui.skill.getScore())), x + len / 2, y + height / 2, height - 2, color.guiwhite, "center", 1);
+                                        } else {
+                                            hudMeter(x + len * .1, x + len * .9, y + height / 2, 13, max ? gui.skill.getScore() / max : 1, color.green);
+                                            hudLabel("Score: " + util.formatLargeNumber(Math.round(gui.skill.getScore())), x + len / 2, y + height / 2, 12, len * .8, "#fff9e9");
+                                        }
                                         ctx.lineWidth = 4;
                                         if (player.nameColor) {
                                             if (player.nameColor.charAt("0") !== "!") {
@@ -6576,11 +6727,15 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                         if (!global.showTree) {
                                             let vspacing = 4;
                                             let len = 200;
-                                            let height = 14;
+                                            let height = config.classicHud || global.mobile ? 14 : 17;
                                             let x = global.screenWidth - len - spacing;
                                             let y = spacing + height + 7;
                                             if (global.mobile) y += (global.canSkill ? (alcoveSize / 3 / 1.4) * statMenu.get() : 0) + (global.canUpgrade && spacing * 2 + gui.upgrades.length * (alcoveSize * 0.5 + 14) > x * 1.4 ? (alcoveSize / 2 / 1.4) * upgradeMenu.get() : 0);
-                                            drawText("Leaderboard", Math.round(x + len / 2) + 0.5, Math.round(y - 6) + 0.5, height + 4, color.guiwhite, 'center');
+                                            if (config.classicHud) {
+                                                drawText("Leaderboard", Math.round(x + len / 2) + 0.5, Math.round(y - 6) + 0.5, height + 4, color.guiwhite, 'center');
+                                            } else {
+                                                hudLabel("Leaderboard", x + len / 2, y - 12, 21, len, "#ffe458");
+                                            }
                                             gui.leaderboard.display = gui.leaderboard.display.filter(entry => gui.leaderboard.server.findIndex(real => real.id === entry.id) > -1);
                                             for (let real of gui.leaderboard.server) {
                                                 let index = gui.leaderboard.display.findIndex(old => real.id === old.id);
@@ -6596,10 +6751,14 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             gui.leaderboard.display = gui.leaderboard.display.sort((a, b) => b.score - a.score);
                                             for (let i = 0; i < gui.leaderboard.display.length && (!global.mobile || i < 6); i++) {
                                                 let entry = gui.leaderboard.display[i];
-                                                drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
-                                                drawBar(x, x + len, y + height / 2, height - 3, color.grey);
-                                                let shift = Math.min(1, entry.score / gui.leaderboard.display[0].score);
-                                                drawBar(x, x + len * shift, y + height / 2, height - 3.5, entry.barColor);
+                                                if (config.classicHud) {
+                                                    drawBar(x, x + len, y + height / 2, height - 3 + config.barChunk, color.black);
+                                                    drawBar(x, x + len, y + height / 2, height - 3, color.grey);
+                                                    let shift = Math.min(1, entry.score / gui.leaderboard.display[0].score);
+                                                    drawBar(x, x + len * shift, y + height / 2, height - 3.5, entry.barColor);
+                                                } else {
+                                                    hudMeter(x, x + len, y + height / 2, height - 2, entry.score / (gui.leaderboard.display[0].score || 1), entry.barColor);
+                                                }
                                                 // Leadboard name + score
                                                 let nameColor = entry.nameColor;
                                                 if (nameColor.charAt(0) !== "!") {
@@ -6611,12 +6770,20 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                         }
                                                         nameColor = fill;
                                                     }
-                                                    drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, nameColor, 'center', true);
+                                                    if (config.classicHud) {
+                                                        drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, nameColor, 'center', true);
+                                                    } else {
+                                                        hudLabel(entry.label + ": " + util.handleLargeNumber(Math.round(entry.score)), x + len / 2, y + height / 2, height - 5, len, nameColor);
+                                                    }
                                                 } else {
                                                     let [fill, stroke, font, size] = util.getSpecialNameInfoById(Number(nameColor.substring(1)));
                                                     // With stroke its too hard to read xd
                                                     stroke = 0;
-                                                    drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, fill, 'center', true, 1, stroke, ctx, font);
+                                                    if (config.classicHud) {
+                                                        drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, fill, 'center', true, 1, stroke, ctx, font);
+                                                    } else {
+                                                        hudLabel(entry.label + ": " + util.handleLargeNumber(Math.round(entry.score)), x + len / 2, y + height / 2, height - 5, len, fill, hudInk, font);
+                                                    }
                                                 }
                                                 // Mini-image
                                                 drawPreview(entry.index, entry.team, x - 1.5 * height, y + height / 2, height, -Math.PI / 4, true);
@@ -6820,29 +6987,33 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 menuMinY = Math.min(menuMinY, x);
                                                 menuMaxY = Math.max(menuMaxY, x + len);
                                                 global.clickables.upgrade.place(i++, y, x, len, height);
-                                                ctx.globalAlpha = .5;
-                                                ctx.fillStyle = getColor(colorIndex > 185 ? colorIndex - 85 : colorIndex);
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
-                                                ctx.globalAlpha = .175;
-                                                ctx.fillStyle = getColor(-10 + (colorIndex++ - (colorIndex > 185 ? 85 : 0)));
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x, len, .6 * height, 4) : drawGuiRect(y, x, len, .6 * height);
-                                                ctx.fillStyle = color.black;
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x + .6 * height, len, .4 * height, 4) : drawGuiRect(y, x + .6 * height, len, .4 * height);
-                                                if (!global.died && !global.disconnected) {
-                                                    let tx = Math.pow((global.guiMouse.x) - (y + height / 2), 2),
-                                                        ty = Math.pow((global.guiMouse.y) - (x + len / 2), 2);
-                                                    if (Math.sqrt(tx + ty) < height * .55) {
-                                                        config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
-                                                        ctx.globalAlpha = .5;
+                                                if (config.classicHud) {
+                                                    ctx.globalAlpha = .5;
+                                                    ctx.fillStyle = getColor(colorIndex > 185 ? colorIndex - 85 : colorIndex);
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
+                                                    ctx.globalAlpha = .175;
+                                                    ctx.fillStyle = getColor(-10 + (colorIndex++ - (colorIndex > 185 ? 85 : 0)));
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x, len, .6 * height, 4) : drawGuiRect(y, x, len, .6 * height);
+                                                    ctx.fillStyle = color.black;
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x + .6 * height, len, .4 * height, 4) : drawGuiRect(y, x + .6 * height, len, .4 * height);
+                                                    if (!global.died && !global.disconnected) {
+                                                        let tx = Math.pow((global.guiMouse.x) - (y + height / 2), 2),
+                                                            ty = Math.pow((global.guiMouse.y) - (x + len / 2), 2);
+                                                        if (Math.sqrt(tx + ty) < height * .55) {
+                                                            config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10) : drawGuiRect(y, x, len, height);
+                                                            ctx.globalAlpha = .5;
+                                                        }
                                                     }
+                                                    ctx.globalAlpha = 1;
+                                                    drawPreview(model, gui.color, y + len / 2, x + height / 2, .6 * len, upgradeSpin);
+                                                    drawText(mockups[model].name, y + len / 2, x + height - 6, height / 8 - 3, color.guiwhite, "center");
+                                                    ctx.strokeStyle = color.black;
+                                                    ctx.globalAlpha = 1;
+                                                    ctx.lineWidth = 3;
+                                                    config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10, false, true) : drawGuiRect(y, x, len, height, true);
+                                                } else {
+                                                    drawUpgradeCard(model, i - 1, y, x, len, upgradeSpin);
                                                 }
-                                                ctx.globalAlpha = 1;
-                                                drawPreview(model, gui.color, y + len / 2, x + height / 2, .6 * len, upgradeSpin);
-                                                drawText(mockups[model].name, y + len / 2, x + height - 6, height / 8 - 3, color.guiwhite, "center");
-                                                ctx.strokeStyle = color.black;
-                                                ctx.globalAlpha = 1;
-                                                ctx.lineWidth = 3;
-                                                config.roundUpgrades ? drawGuiRoundRect(y, x, len, height, 10, false, true) : drawGuiRect(y, x, len, height, true);
                                                 if (++ticker % (config.useFourRows ? 4 : 3) === 0) {
                                                     x = x2;
                                                     y += height + spacing;
@@ -6858,9 +7029,15 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                             buttonCenterY = Math.max(h / 2 + 6, Math.min(global.screenHeight - h / 2 - 6, buttonCenterY));
                                             let buttonLeft = buttonCenterX - m / 2,
                                                 buttonTop = buttonCenterY - h / 2;
-                                            drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h + config.barChunk, color.black);
-                                            drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h, color.white);
-                                            drawText(txt, buttonCenterX, buttonCenterY, h - 2, color.guiwhite, "center", 1);
+                                            if (config.classicHud) {
+                                                drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h + config.barChunk, color.black);
+                                                drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h, color.white);
+                                                drawText(txt, buttonCenterX, buttonCenterY, h - 2, color.guiwhite, "center", 1);
+                                            } else {
+                                                drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h + 5, hudInk);
+                                                drawBar(buttonLeft, buttonLeft + m, buttonCenterY, h, "#fff9e9");
+                                                hudLabel(txt, buttonCenterX, buttonCenterY, h - 2, m, hudInk, null);
+                                            }
                                             global.clickables.skipUpgrades.place(0, buttonLeft, buttonTop, m, h);
                                         } else {
                                             global.canUpgrade = 0;
