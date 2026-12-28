@@ -36,8 +36,7 @@
   animation: glide 18s ease-in-out both, dissolve 2s ease both;
 }
 @media (max-aspect-ratio: 1/1) {
-  .panorama img { object-position: 24% center }
-  .panorama .right { object-position: 76% center }
+  .panorama img { object-position: var(--focus, 50%) center }
 }
 @keyframes glide {
   from { transform: scale(1.06) translateX(-2.5%) }

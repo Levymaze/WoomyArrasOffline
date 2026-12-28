@@ -1,9 +1,21 @@
-(() => {
+(async () => {
   const menu = document.getElementById("mainMenu");
   const backdrop = menu.querySelector(".panorama");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const toggle = document.getElementById("rotateScenes");
-  const scenes = ["arena", "siege", "growth", "teams", "maze", "rush"];
+  const folder = "resources/scenes/";
+  let scenes;
+  try {
+    const response = await fetch(folder + "playlist.json", { cache: "no-cache" });
+    if (!response.ok) throw new Error(response.statusText);
+    const entries = await response.json();
+    scenes = entries.filter(scene => typeof scene?.file === "string" &&
+      /^[^/\\?#]+\.(webp|png|jpe?g|avif)$/i.test(scene.file));
+    if (!scenes.length) throw new Error("No image entries");
+  } catch (error) {
+    console.warn("Cannot load the menu playlist", error);
+    scenes = [{ file: "arena.webp" }];
+  }
   let next = 0;
   let timer;
   let generation = 0;
@@ -16,8 +28,10 @@
       const frame = new Image();
       frame.alt = "";
       const scene = scenes[next];
-      frame.classList.toggle("right", ["siege", "maze", "teams"].includes(scene));
-      frame.src = "resources/scenes/" + scene + ".webp";
+      if (Number.isFinite(scene.focus)) {
+        frame.style.setProperty("--focus", Math.max(0, Math.min(100, scene.focus)) + "%");
+      }
+      frame.src = folder + encodeURIComponent(scene.file);
       next = (next + 1) % scenes.length;
       try {
         await frame.decode();
@@ -42,7 +56,7 @@
     clearTimeout(timer);
     const run = ++generation;
     const visible = !document.hidden && menu.style.display !== "none";
-    const moving = visible && toggle.checked && !motion.matches;
+    const moving = scenes.length > 1 && visible && toggle.checked && !motion.matches;
     if (!moving && backdrop.childElementCount === 2) backdrop.firstElementChild.remove();
     if (!moving) backdrop.lastElementChild?.classList.remove("incoming");
     backdrop.classList.toggle("moving", moving);
