@@ -1947,6 +1947,36 @@
                         /*util.pullJSON(`mockups${prefix}`).then(function(data) {
                             return mockups = data;
                         });*/
+                        // The HUD only rotates whole previews. Render each model once, then rotate
+                        // its bitmap around the mockup's visual center, not the tank's body.
+                        const hudPreviews = new Map();
+                        function drawPreview(index, team, x, y, diameter, rotation, small = false) {
+                            const model = mockups[index];
+                            const key = index + ":" + team + (small ? ":mini" : ":card");
+                            let tile = hudPreviews.get(key);
+                            if (!tile || tile.model !== model || tile.diameter !== diameter) {
+                                const picture = getEntityImageFromMockup(index, team);
+                                const scale = diameter / model.position.axis;
+                                const side = Math.ceil(diameter * 1.5 + 12);
+                                const canvas = document.createElement("canvas");
+                                canvas.width = canvas.height = Math.min(256, side * 2);
+                                const brush = canvas.getContext("2d");
+                                brush.scale(canvas.width / side, canvas.height / side);
+                                brush.lineCap = brush.lineJoin = "round";
+                                const ratio = small ? 1 / scale : 1;
+                                drawEntity(side / 2 - scale * model.position.middle.x, side / 2,
+                                    picture, ratio, 1, scale / (picture.size * ratio), 0, true, brush);
+                                tile = { canvas, side, model, diameter };
+                                if (hudPreviews.size >= 128) hudPreviews.delete(hudPreviews.keys().next().value);
+                                hudPreviews.set(key, tile);
+                            }
+                            ctx.save();
+                            ctx.translate(x, y);
+                            ctx.rotate(rotation);
+                            ctx.drawImage(tile.canvas, -tile.side / 2, -tile.side / 2, tile.side, tile.side);
+                            ctx.restore();
+                        }
+
                         function getEntityImageFromMockup(index, color) {
                             let mockup = mockups[index];
                             if (!mockup) {
@@ -2261,8 +2291,8 @@
                                         let ref = mockups[entry.index];
                                         return {
                                             id: entry.id,
-                                            image: getEntityImageFromMockup(entry.index, entry.color),
-                                            position: ref.position,
+                                            index: entry.index,
+                                            team: entry.color,
                                             barColor: getColor(entry.barColor),
                                             label: entry.name ? entry.name + " - " + ref.name : ref.name,
                                             score: lerp(old.score, entry.score, .005),
@@ -2374,6 +2404,7 @@
                                         this.set(valid ? JSON.parse(value) : this.default);
                                     }
                                     update() {
+                                        if (config[this.key] !== this.value) hudPreviews.clear();
                                         config[this.key] = this.value;
                                         localStorage.setItem(this.getStorageName(), JSON.stringify(this.value));
                                     }
@@ -2445,11 +2476,13 @@
                                         try { overrides = JSON.parse(localStorage.getItem("woomyThemeColors") || "{}"); } catch (error) {}
                                         overrides[name] = value;
                                         localStorage.setItem("woomyThemeColors", JSON.stringify(overrides));
+                                        hudPreviews.clear();
                                         color[name] = value;
                                         return true;
                                     },
                                     resetColors: () => {
                                         localStorage.removeItem("woomyThemeColors");
+                                        hudPreviews.clear();
                                         color = { ...(themes[library.Theme.value] || themes.normal) };
                                     }
                                 };
@@ -6586,10 +6619,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                     drawText(entry.label + (': ' + util.handleLargeNumber(Math.round(entry.score))), x + len / 2, y + height / 2, height - 5, fill, 'center', true, 1, stroke, ctx, font);
                                                 }
                                                 // Mini-image
-                                                let scale = height / entry.position.axis,
-                                                    xx = x - 1.5 * height - scale * entry.position.middle.x * 0.707,
-                                                    yy = y + 0.5 * height + scale * entry.position.middle.x * 0.707;
-                                                drawEntity(xx, yy, entry.image, 1 / scale, 1, scale * scale / entry.image.size, -Math.PI / 4, true);
+                                                drawPreview(entry.index, entry.team, x - 1.5 * height, y + height / 2, height, -Math.PI / 4, true);
                                                 // Move down
                                                 y += vspacing + height;
                                             }
@@ -6807,13 +6837,8 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                     }
                                                 }
                                                 ctx.globalAlpha = 1;
-                                                let picture = getEntityImageFromMockup(model, gui.color),
-                                                    position = mockups[model].position,
-                                                    scale = .6 * len / position.axis,
-                                                    xx = y + .5 * height - scale * position.middle.x * Math.cos(upgradeSpin),
-                                                    yy = x + .5 * len - scale * position.middle.x * Math.sin(upgradeSpin);
-                                                drawEntity(xx, yy, picture, 1, 1, scale / picture.size, upgradeSpin, 1);
-                                                drawText(picture.name, y + len / 2, x + height - 6, height / 8 - 3, color.guiwhite, "center");
+                                                drawPreview(model, gui.color, y + len / 2, x + height / 2, .6 * len, upgradeSpin);
+                                                drawText(mockups[model].name, y + len / 2, x + height - 6, height / 8 - 3, color.guiwhite, "center");
                                                 ctx.strokeStyle = color.black;
                                                 ctx.globalAlpha = 1;
                                                 ctx.lineWidth = 3;
