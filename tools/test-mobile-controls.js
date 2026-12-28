@@ -31,7 +31,7 @@ for (const [density, resolution, zoom, w, h] of [
   const ctx = { save() { stack.push({...matrix}); }, restore() { matrix = stack.pop(); },
     translate(x,y) { matrix.e += x * matrix.a; matrix.f += y * matrix.d; },
     getTransform: () => matrix, fillRect() {}, strokeRect() {} };
-  const env = vm.createContext({ global, window: {}, ctx, color: {}, getColor() {}, drawText() {},
+  const env = vm.createContext({ global, window: {}, ctx, config: { classicHud: false }, hudLabel() {}, hudAccent: "#53d6fa", hudWhite: "#fff", hudInk: "#101c27", color: {}, getColor() {}, drawText() {},
     document: { getElementById: () => cv }, localStorage: { getItem() {} } });
   vm.runInContext([ui, buttons, input, 'new Canvas(true);'].join('\n'), env);
   const frame = () => vm.runInContext('{ const spacing = 20; ' + draw + ' }', env);
