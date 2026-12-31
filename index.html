@@ -462,8 +462,7 @@
 
   .outsideWrapper {
     display: flex;
-    align-content: center;
-    justify-content: center;
+    justify-content: flex-start;
     flex-direction: column;
     flex-wrap: nowrap;
     position: absolute;
@@ -474,48 +473,51 @@
     z-index: 20;
     align-items: center;
 
-    padding: 0px;
+    overflow-y: auto;
   }
 
   .insideWrapper {
-    display: flex;
-    align-content: center;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-
-    padding: 3%
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Scale the 1280 x 720 design to the limiting viewport dimension.
+       Percentage tracks let wider or taller windows use the extra space. */
+    zoom: var(--menu-scale, 1);
+    grid-template-rows: minmax(0, 1fr) 15.5%;
+    gap: 13px;
+    width: 94%;
+    height: 90%;
+    flex: none;
+    margin: auto
   }
 
   .miniWrapper {
     display: flex;
     align-content: center;
     flex-direction: column;
-    flex-wrap: wrap;
+    min-width: 0;
+    box-sizing: border-box;
     align-items: center;
     justify-content: center
   }
 
   .underMenuHolder {
-    width: 100%;
-    height: 20%;
-    flex-direction: row;
-    display: flex
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 4fr;
+    align-items: stretch;
+    align-content: stretch;
+    gap: inherit
   }
 
   .animationsContainer {
     background: var(--menu-background);
-    width: 20%;
-    height: 100%;
-    margin-right: 1%;
+    padding: 10px;
     border-radius: var(--main-border-raidus);
     backdrop-filter: blur(6px)
   }
 
   .animationsText {
-    font-size: .9vw;
+    font-size: 13px;
     color: var(--main-text-color);
     text-align: center;
     border-bottom: solid;
@@ -526,14 +528,14 @@
 
   .animationsInput {
     width: 80%;
-    height: 30%;
-    margin: 3%;
+    min-height: 36px;
+    margin: 4px 0;
     padding: 1%;
     background: var(--main-background-color);
     border-style: hidden;
     border-radius: var(--main-border-raidus);
     color: var(--main-text-color);
-    font-size: 1.25vw;
+    font-size: 16px;
     text-align: center;
     -webkit-appearance: none;
     -moz-appearance: none;
@@ -542,41 +544,39 @@
   }
 
   .buttonsContainer {
-    height: 100%;
-    width: 79%;
+    padding: 8px 10px;
     background: var(--menu-background);
     border-radius: var(--main-border-raidus);
-    flex-direction: row;
+    flex-direction: column;
     justify-content: space-evenly;
     backdrop-filter: blur(3px)
   }
 
   .buttonsHolder {
-    height: 50%;
-    width: 100%;
-    flex-direction: row;
-    justify-content: space-evenly
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%
   }
 
   .buttonsText {
-    font-size: .9vw;
+    font-size: 13px;
     color: var(--main-text-color);
     text-align: center;
     border-bottom: solid;
     width: 85%;
-    padding-bottom: 1%;
-    margin-bottom: 1%
+    padding-bottom: 9px;
+    margin-bottom: 9px
   }
 
   .buttonsHolder>button {
-    width: 10%;
-    height: 100%;
-    padding: 1%;
+    min-height: 44px;
+    padding: 4px;
     background: var(--main-background-color);
     border-style: hidden;
     border-radius: var(--main-border-raidus);
     color: var(--main-text-color);
-    font-size: 1vw;
+    font-size: 13px;
     text-align: center;
     transition: var(--transition-time)
   }
@@ -616,13 +616,11 @@
   }
 
   .middleWrapper {
-    width: calc(95%/3);
-    height: 80%;
+    gap: 6px;
     background: var(--menu-background);
     border-radius: var(--main-border-raidus);
     border-style: hidden;
-    padding: .5%;
-    margin: 1%;
+    padding: 14px 6px;
     justify-content: space-evenly;
     backdrop-filter: blur(3px)
   }
@@ -630,8 +628,8 @@
   .serversContainer {
     width: 85%;
     padding: .5%;
-    padding-top: 3%;
-    padding-bottom: 3%;
+    padding-top: 11px;
+    padding-bottom: 11px;
     background: var(--main-background-color);
     border-radius: var(--main-border-raidus);
     margin: 1%
@@ -643,7 +641,7 @@
   }
 
   .serversHolder>p {
-    font-size: 1vw;
+    font-size: 13px;
     color: var(--main-text-color);
     transition: var(--transition-time);
     width: 100%
@@ -662,7 +660,7 @@
   .serversText {
     color: var(--main-text-color);
     text-align: center;
-    font-size: 1.75vw;
+    font-size: 22.4px;
     border-bottom: solid;
     width: 85%;
     padding-bottom: 1.5%;
@@ -672,7 +670,7 @@
   .gamemodeText {
     color: var(--main-text-color);
     text-align: center;
-    font-size: 1.25vw;
+    font-size: 16px;
     border-bottom: solid;
     width: 85%;
     padding-bottom: 1.5%;
@@ -681,7 +679,7 @@
 
   .playerInputsContainer {
     width: 85%;
-    height: 50%;
+    gap: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -689,19 +687,20 @@
   }
 
   .playerInputsContainer>* {
-    margin: 0.4vw 0
+    box-sizing: border-box;
+    margin: 0
   }
 
   .playerButton {
     width: 50%;
-    height: 25%;
+    min-height: 44px;
     padding: 1%;
-    margin-top: 1vw;
+    margin-top: 13px;
     background: var(--button-background);
     border-style: hidden;
     border-radius: var(--main-border-raidus);
     color: var(--main-text-color);
-    font-size: 2.1vw;
+    font-size: 27px;
     text-align: center;
     transition: var(--transition-time)
   }
@@ -721,7 +720,7 @@
   #startButton {
     display: block;
     width: 50%;
-    margin-top: .8vw
+    margin-top: 10px
   }
 
   #teamSelectButton {
@@ -729,21 +728,21 @@
     width: 42%;
     height: auto;
     min-height: 1.9em;
-    padding: .35vw .6vw;
-    margin-top: .2vw;
-    font-size: clamp(12px, 1.05vw, 18px);
+    padding: 4px 8px;
+    margin-top: 3px;
+    font-size: 13.5px;
     line-height: 1.2
   }
 
   .playerInput {
     width: 110%;
-    height: 15%;
+    min-height: 36px;
     padding: 1%;
     background: var(--main-background-color);
     border-style: hidden;
     border-radius: var(--main-border-raidus);
     color: var(--main-text-color);
-    font-size: 1.5vw;
+    font-size: 19px;
     text-align: center
   }
 
@@ -811,8 +810,7 @@
   }
 
   .patchNotesHolder {
-    width: calc(95%/3);
-    height: 80%;
+    min-height: 0;
     background: var(--menu-background);
     border-radius: var(--main-border-raidus);
     border-style: hidden;
@@ -832,10 +830,10 @@
   .introductionContent {
     display: flex;
     flex-direction: column;
-    gap: clamp(10px, 1.2vw, 18px);
+    gap: 15px;
     width: 100%;
     box-sizing: border-box;
-    padding: clamp(16px, 2vw, 30px)
+    padding: 26px
   }
 
   .introduction .patchnoteTitle {
@@ -843,14 +841,14 @@
     margin: 0;
     padding: 0 0 12px;
     border-bottom: 1px solid rgba(255, 255, 255, .3);
-    font-size: clamp(20px, 1.8vw, 30px);
+    font-size: 23px;
     line-height: 1.2
   }
 
   .introduction .patchnoteTime {
     margin-top: 8px;
     color: #ffe36b;
-    font-size: clamp(13px, 1vw, 16px);
+    font-size: 13.5px;
     font-weight: 700
   }
 
@@ -860,14 +858,14 @@
     margin: 0;
     padding-left: 1.25em;
     color: rgb(215, 215, 215);
-    font-size: clamp(14px, 1.05vw, 17px);
+    font-size: 14px;
     line-height: 1.55
   }
 
   .introduction .introHeading {
     margin: 0;
     color: var(--main-text-color);
-    font-size: clamp(15px, 1.15vw, 18px);
+    font-size: 15px;
     text-align: left
   }
 
@@ -914,34 +912,33 @@
       padding: 8px 10px;
       font-size: 15px
     }
+  }
 
-    .outsideWrapper {
-      justify-content: flex-start;
-      overflow-y: auto;
-      padding: 12px 0;
-      box-sizing: border-box
-    }
-
+  @media (max-width: 800px) and (orientation: portrait) {
     .insideWrapper {
-      width: min(94vw, 680px);
+      zoom: 1;
       height: auto;
-      min-height: calc(100dvh - 24px);
-      padding: 0;
-      flex-direction: column;
-      flex-wrap: nowrap;
-      justify-content: flex-start;
+      padding: 2vh 0;
+      width: min(94%, 680px);
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
       gap: 12px
     }
 
-    .introduction,
-    .middleWrapper,
-    .patchNotesHolder,
     .underMenuHolder {
-      width: 100%;
-      height: auto;
-      min-height: 0;
-      box-sizing: border-box;
-      margin: 0
+      grid-template-columns: minmax(0, 1fr)
+    }
+
+    .buttonsHolder {
+      grid-template-columns: repeat(auto-fit, minmax(min(85px, 100%), 1fr))
+    }
+
+    .playerInput {
+      width: 100%
+    }
+
+    #patchNotesIFrame {
+      min-height: 260px
     }
 
     .introductionContent {
@@ -949,6 +946,7 @@
     }
 
     .middleWrapper {
+      grid-row: 1;
       padding: 18px 12px
     }
 
@@ -966,9 +964,6 @@
       line-height: 1.4
     }
 
-    .patchNotesHolder {
-      min-height: 260px
-    }
 
     .patchNotesTitle,
     .serversText,
@@ -1040,7 +1035,7 @@
 
   #patchNotesIFrame {
     width: 100%;
-    height: calc(110% - 110px)
+    height: 100%
   }
 
   #patchNotes {
@@ -1131,6 +1126,14 @@
   </div>
   <div id=mainMenu>
     <div class=background></div>
+    <script>
+      function resizeMainMenu() {
+        const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+        document.getElementById("mainMenu").style.setProperty("--menu-scale", scale);
+      }
+      resizeMainMenu();
+      window.addEventListener("resize", resizeMainMenu);
+    </script>
     <div class=outsideWrapper>
 
       <div class=insideWrapper>
