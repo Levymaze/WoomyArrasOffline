@@ -5,7 +5,6 @@
             // TO DO: Persuade Clary into providing the other image graphics for restoration
             "use strict";
             let selectedServer = 0;
-            const blank = document.createElement('canvas'); // Used for bug detection
             function globalServerLoadData() {
                 ((json) => {
                     json = {
@@ -2018,13 +2017,7 @@
                                 layer: mockup.layer,
                                 guns: {
                                     length: mockup.guns.length,
-                                    getPositions: function () {
-                                        let a = [];
-                                        mockup.guns.forEach(function () {
-                                            return a.push(0);
-                                        });
-                                        return a;
-                                    },
+                                    getPosition: () => 0,
                                     update: function () { }
                                 },
                                 turrets: mockup.turrets.map(function (t) {
@@ -2038,6 +2031,20 @@
                                     return o;
                                 })
                             };
+                        }
+                        // Only cache complete HUD models. Building a parent modifies its
+                        // child turrets, so each parent still builds its own children.
+                        const hudModels = new Map();
+                        function getHudModel(index, team) {
+                            const model = mockups[index];
+                            if (!model) return getEntityImageFromMockup(index, team);
+                            const key = index + ":" + team;
+                            const cached = hudModels.get(key);
+                            if (cached && cached.model === model) return cached.picture;
+                            const picture = getEntityImageFromMockup(index, team);
+                            if (hudModels.size >= 128) hudModels.delete(hudModels.keys().next().value);
+                            hudModels.set(key, { model, picture });
+                            return picture;
                         }
                         global.clickables = function () {
                             let Region = function () {
@@ -2261,7 +2268,7 @@
                                         let ref = mockups[entry.index];
                                         return {
                                             id: entry.id,
-                                            image: getEntityImageFromMockup(entry.index, entry.color),
+                                            image: getHudModel(entry.index, entry.color),
                                             position: ref.position,
                                             barColor: getColor(entry.barColor),
                                             label: entry.name ? entry.name + " - " + ref.name : ref.name,
@@ -2271,6 +2278,41 @@
                                     }
                                 }
                             };
+                        // Broadcasts replace the server array. Match IDs once per packet
+                        // while preserving the existing draw order and per-frame easing.
+                        function updateMinimap(map) {
+                            const { server, display } = map;
+                            if (server !== map.lastPacket) {
+                                const byId = new Map();
+                                for (const entry of server) byId.set(entry.id, null);
+                                let kept = 0;
+                                for (const marker of display) {
+                                    if (!byId.has(marker.id)) continue;
+                                    display[kept++] = marker;
+                                    byId.set(marker.id, marker);
+                                }
+                                display.length = kept;
+                                map.targets = server.map(entry => {
+                                    const marker = byId.get(entry.id);
+                                    if (marker) return marker;
+                                    display.push(entry);
+                                    byId.set(entry.id, entry);
+                                    return entry;
+                                });
+                                map.lastPacket = server;
+                            }
+                            for (let i = 0; i < server.length; i++) {
+                                const old = map.targets[i], real = server[i];
+                                if (old === real) continue;
+                                old.type = real.type;
+                                old.x = lerp(old.x, real.x, .1, false);
+                                old.y = lerp(old.y, real.y, .1, false);
+                                old.color = real.color;
+                                old.size = real.size;
+                                old.width = real.width;
+                                old.height = real.height;
+                            }
+                        }
                         global.clearUpgrades = function () {
                             gui.upgrades = [];
                         };
@@ -2844,11 +2886,7 @@
                                                             isUpdated: 1
                                                         });
                                                         return {
-                                                            getPositions: function () {
-                                                                return a.map(function (g) {
-                                                                    return g.position;
-                                                                });
-                                                            },
+                                                            getPosition: i => a[i].position,
                                                             update: function () {
                                                                 return a.forEach(physics);
                                                             },
@@ -3203,43 +3241,43 @@
                                         },
                                         // Broadcast for minimap and leaderboard
                                         newbroadcast: data => {
-                                            // So let's start unpacking!
+                                            let cursor = 0;
                                             gui.minimap.server = [];
                                             gui.leaderboard.server = [];
-                                            let minimapAllLength = data.shift();
+                                            let minimapAllLength = data[cursor++];
                                             for (let i = 0; i < minimapAllLength; i++) {
                                                 gui.minimap.server.push({
-                                                    id: data.shift(),
-                                                    type: data.shift(),
-                                                    x: (data.shift() * global.gameWidth) / 255,
-                                                    y: (data.shift() * global.gameHeight) / 255,
-                                                    color: data.shift(),
-                                                    size: data.shift(),
-                                                    width: data.shift(),
-                                                    height: data.shift()
+                                                    id: data[cursor++],
+                                                    type: data[cursor++],
+                                                    x: (data[cursor++] * global.gameWidth) / 255,
+                                                    y: (data[cursor++] * global.gameHeight) / 255,
+                                                    color: data[cursor++],
+                                                    size: data[cursor++],
+                                                    width: data[cursor++],
+                                                    height: data[cursor++]
                                                 });
                                             }
-                                            let minimapTeamLength = data.shift();
+                                            let minimapTeamLength = data[cursor++];
                                             for (let i = 0; i < minimapTeamLength; i++) {
                                                 gui.minimap.server.push({
-                                                    id: data.shift(),
-                                                    x: (data.shift() * global.gameWidth) / 255,
-                                                    y: (data.shift() * global.gameHeight) / 255,
-                                                    color: data.shift(),
+                                                    id: data[cursor++],
+                                                    x: (data[cursor++] * global.gameWidth) / 255,
+                                                    y: (data[cursor++] * global.gameHeight) / 255,
+                                                    color: data[cursor++],
                                                     type: 0,
                                                     size: 0
                                                 });
                                             }
-                                            let leaderboardLength = data.shift();
+                                            let leaderboardLength = data[cursor++];
                                             for (let i = 0; i < leaderboardLength; i++) {
                                                 gui.leaderboard.server.push({
-                                                    id: data.shift(),
-                                                    score: data.shift(),
-                                                    index: data.shift(),
-                                                    name: data.shift(),
-                                                    color: data.shift(),
-                                                    barColor: data.shift(),
-                                                    nameColor: data.shift()
+                                                    id: data[cursor++],
+                                                    score: data[cursor++],
+                                                    index: data[cursor++],
+                                                    name: data[cursor++],
+                                                    color: data[cursor++],
+                                                    barColor: data[cursor++],
+                                                    nameColor: data[cursor++]
                                                 });
                                             }
                                         }
@@ -4033,17 +4071,31 @@
                             return magnitude > 0 ? magnitude : fallback;
                         }
                         const fontWidth = "bold";
-                        const measureText = (() => {
-                            return (text, fontSize, twod = false, font = "Ubuntu") => {
-                                fontSize += config.fontSizeBoost;
-                                if (font !== "Ubuntu") console.log(font)
-                                ctx.font = fontWidth + ' ' + fontSize + 'px ' + font;
-                                return (twod) ? {
-                                    width: ctx.measureText(text).width,
-                                    height: fontSize
-                                } : ctx.measureText(text).width;
-                            };
-                        })();
+                        // Text metrics are in CSS pixels. Include the scaled font and
+                        // bound the cache because scores and player names keep changing.
+                        const textWidths = new Map();
+                        if (document.fonts) {
+                            const resetWidths = () => textWidths.clear();
+                            document.fonts.addEventListener("loadingdone", resetWidths);
+                            document.fonts.addEventListener("loadingerror", resetWidths);
+                        }
+                        function textWidth(context, text, fontSpec) {
+                            const key = fontSpec + "\0" + text;
+                            let width = textWidths.get(key);
+                            if (width === undefined) {
+                                width = context.measureText(text).width;
+                                if (textWidths.size >= 1024) textWidths.clear();
+                                textWidths.set(key, width);
+                            }
+                            return width;
+                        }
+                        function measureText(text, fontSize, twod = false, font = "Ubuntu") {
+                            fontSize += config.fontSizeBoost;
+                            const fontSpec = fontWidth + ' ' + fontSize + 'px ' + font;
+                            ctx.font = fontSpec;
+                            const width = textWidth(ctx, text, fontSpec);
+                            return twod ? { width, height: fontSize } : width;
+                        }
                         const drawText = (function draw(text, x, y, size, fill, align = 'left', center = false, fade = 1, stroke = false, context = ctx, font = "Ubuntu") {
                             let xx = 0;
                             let yy = 0;
@@ -4055,23 +4107,21 @@
                             if (ratio !== 1) {
                                 size *= ratio;
                             }
-                            context.font = fontWidth + " " + size + 'px ' + font;
-                            let dim = ctx.measureText(text, false, font);
-                            // Redraw it
+                            const fontSpec = fontWidth + ' ' + size + 'px ' + font;
+                            context.font = fontSpec;
                             switch (align) {
                                 case 'left':
                                     xx = offset;
                                     break;
                                 case 'center':
-                                    xx = (dim.width + 2 * offset) / 2;
+                                    xx = (textWidth(context, text, fontSpec) + 2 * offset) / 2;
                                     break;
                                 case 'right':
-                                    xx = (dim.width + 2 * offset) - offset;
+                                    xx = (textWidth(context, text, fontSpec) + 2 * offset) - offset;
                             }
                             yy = (size + 2 * offset) / 2;
                             // Draw it
                             context.lineWidth = ((size + 1) / config.fontStrokeRatio);
-                            context.font = fontWidth + ' ' + size + 'px ' + font;
                             context.textAlign = align;
                             context.textBaseline = 'middle';
                             context.strokeStyle = stroke ? stroke : color.black;
@@ -4151,6 +4201,22 @@
                             ctx.strokeStyle = color;
                             ctx.closePath();
                             ctx.stroke();
+                        }
+                        // Mockup guns are replaced as an array when a model is loaded.
+                        // Keep overlay order independent from each live tank's recoil.
+                        const drawOrders = new WeakMap();
+                        function gunDrawOrder(guns) {
+                            let order = drawOrders.get(guns);
+                            if (!order || order.length !== guns.length) {
+                                order = Array.from({ length: guns.length }, (_, i) => i);
+                                order.sort((a, b) => {
+                                    const za = guns[a]?.draw_z ?? a;
+                                    const zb = guns[b]?.draw_z ?? b;
+                                    return za === zb ? a - b : za - zb;
+                                });
+                                drawOrders.set(guns, order);
+                            }
+                            return order;
                         }
                         let drawEntity = function () {
                             function drawPoly(context, centerX, centerY, radius, sides, widthHeightRatio, mainRatio) {
@@ -5312,8 +5378,24 @@
                             }
 
                             function drawGun(context, x, y, length, height, aspect, angle, skin) {
-                                let h = [];
-                                h = aspect > 0 ? [height * aspect, height] : [height, -height * aspect];
+                                const front = aspect > 0 ? height * aspect : height;
+                                const rear = aspect > 0 ? height : -height * aspect;
+                                if (skin === 0) {
+                                    // Project the four corners onto the barrel axis and its normal.
+                                    const c = Math.cos(angle), s = Math.sin(angle);
+                                    const dx = length * c, dy = length * s;
+                                    context.beginPath();
+                                    context.lineTo(x + dx - front * s, y + dy + front * c);
+                                    context.lineTo(x - dx - rear * s, y - dy + rear * c);
+                                    context.lineTo(x - dx + rear * s, y - dy - rear * c);
+                                    context.lineTo(x + dx + front * s, y + dy - front * c);
+                                    context.lineJoin = config.pointy ? "miter" : "round";
+                                    context.closePath();
+                                    context.stroke();
+                                    context.fill();
+                                    return;
+                                }
+                                const h = [front, rear];
                                 const ellipseLength = safePositiveNumber(length, 0);
                                 const ellipseHeight = safePositiveNumber(height, 0);
                                 let r = [
@@ -5326,12 +5408,6 @@
                                     ];
                                 context.beginPath();
                                 switch (skin) {
-                                    case 0: // Normal Barrel
-                                        context.lineTo(x + l[0] * Math.cos(angle + r[0]), y + l[0] * Math.sin(angle + r[0]));
-                                        context.lineTo(x + l[1] * Math.cos(angle + Math.PI - r[1]), y + l[1] * Math.sin(angle + Math.PI - r[1]));
-                                        context.lineTo(x + l[1] * Math.cos(angle + Math.PI + r[1]), y + l[1] * Math.sin(angle + Math.PI + r[1]));
-                                        context.lineTo(x + l[0] * Math.cos(angle - r[0]), y + l[0] * Math.sin(angle - r[0]));
-                                        break;
                                     case 1: // Flamethrower Barrel
                                         context.lineTo(x + l[1] * Math.cos(angle - (r[0] / 3)), y + l[1] * Math.sin(angle - (r[0] / 3)));
                                         context.lineTo(x + l[1] * Math.cos(angle) * 1.25, y + l[1] * Math.sin(angle) * 1.25);
@@ -5561,25 +5637,13 @@
                                     invulnTicker = instance.invuln && (Date.now() - instance.invuln) % 200 > 110;
                                 if (invulnTicker) finalColor = mixColors(finalColor, color.vlgrey, .5);
                                 context.lineWidth = Math.max(config.mininumBorderChunk, ratio * config.borderChunk);
-                                {
-                                    let positions = source.guns.getPositions();
-                                    const sourceGunCount = Number.isFinite(source.guns.length) ? source.guns.length : 0;
-                                    const drawMockupOverlays = sourceGunCount > 0;
-                                    const gunOrder = Array.from({
-                                        length: drawMockupOverlays ? m.guns.length : Math.min(sourceGunCount, m.guns.length)
-                                    }, (_, i) => i).sort((a, b) => {
-                                        const ga = m.guns[a] || {};
-                                        const gb = m.guns[b] || {};
-                                        const za = ga.draw_z == null ? a : ga.draw_z;
-                                        const zb = gb.draw_z == null ? b : gb.draw_z;
-                                        return za === zb ? a - b : za - zb;
-                                    });
-                                    for (const i of gunOrder) {
+                                if (source.guns.length > 0 && m.guns.length > 0) {
+                                    for (const i of gunDrawOrder(m.guns)) {
                                         let g = m.guns[i],
                                             recoilSource = Number.isInteger(g.recoil_source) ? g.recoil_source : i;
                                         const recoilPosition =
-                                            recoilSource >= 0 && recoilSource < positions.length
-                                                ? positions[recoilSource]
+                                            recoilSource >= 0 && recoilSource < source.guns.length
+                                                ? source.guns.getPosition(recoilSource)
                                                 : 0;
                                         let position = recoilPosition / (((g.aspect == null ? 1 : g.aspect) === 1) ? 2 : 1),
                                             gx = g.offset * Math.cos(g.direction + (g.angle || 0) + rot) + (g.length / 2 - position) * Math.cos((g.angle || 0) + rot),
@@ -5633,9 +5697,7 @@
                                     const canvasWidth = context.canvas.width;
                                     const canvasHeight = context.canvas.height;
                                     if (Number.isFinite(canvasWidth) && Number.isFinite(canvasHeight) && canvasWidth > 0 && canvasHeight > 0) {
-                                        blank.width = canvasWidth;
-                                        blank.height = canvasHeight;
-                                        if (/*context.canvas.toDataURL() != blank.toDataURL()*/ true) ctx.drawImage(context.canvas, x - xx, y - yy);
+                                        ctx.drawImage(context.canvas, x - xx, y - yy);
                                     }
                                     ctx.restore();
                                 }
@@ -5922,27 +5984,29 @@
                                     ctx.clearRect(0, 0, global.screenWidth, global.screenHeight);
                                     clearScreen(mixColors(color.white, color.guiblack, 0.15), 1);
                                     ctx.globalAlpha = 1;
-                                    let W = roomSetup[0].length,
-                                        H = roomSetup.length,
-                                        i = 0;
-                                    for (let j = 0; j < roomSetup.length; j++) {
-                                        let row = roomSetup[j],
-                                            k = 0;
-                                        for (let l = 0; l < row.length; l++) {
-                                            let cell = row[l],
-                                                left = Math.max(0, ratio * k * global.gameWidth / W - px + global.screenWidth / 2),
-                                                top = Math.max(0, ratio * i * global.gameHeight / H - py + global.screenHeight / 2),
-                                                right = Math.min(global.screenWidth, ratio * (k + 1) * global.gameWidth / W - px + global.screenWidth / 2),
-                                                bottom = Math.min(global.screenHeight, ratio * (i + 1) * global.gameHeight / H - py + global.screenHeight / 2);
+                                    const W = roomSetup[0].length, H = roomSetup.length;
+                                    const screenW = global.screenWidth, screenH = global.screenHeight;
+                                    const zoneBase = config.screenshotMode ? color.guiwhite : color.white;
+                                    // Clip before issuing canvas calls. Keep the same fractional
+                                    // tile edges as the grid, including the first visible row.
+                                    for (let i = 0; i < H; i++) {
+                                        const top = Math.max(0, ratio * i * global.gameHeight / H - py + screenH / 2);
+                                        if (top >= screenH) break;
+                                        const bottom = Math.min(screenH, ratio * (i + 1) * global.gameHeight / H - py + screenH / 2);
+                                        if (bottom <= top) continue;
+                                        const row = roomSetup[i];
+                                        for (let k = 0; k < row.length; k++) {
+                                            const left = Math.max(0, ratio * k * global.gameWidth / W - px + screenW / 2);
+                                            if (left >= screenW) break;
+                                            const right = Math.min(screenW, ratio * (k + 1) * global.gameWidth / W - px + screenW / 2);
+                                            if (right <= left) continue;
                                             ctx.globalAlpha = 1;
-                                            ctx.fillStyle = config.screenshotMode ? color.guiwhite : color.white;
+                                            ctx.fillStyle = zoneBase;
                                             ctx.fillRect(left, top, right - left, bottom - top);
                                             ctx.globalAlpha = .3;
-                                            ctx.fillStyle = config.screenshotMode ? color.guiwhite : getZoneColor(cell, 1);
+                                            ctx.fillStyle = config.screenshotMode ? color.guiwhite : getZoneColor(row[k], 1);
                                             ctx.fillRect(left, top, right - left, bottom - top);
-                                            k++;
                                         }
-                                        i++;
                                     }
                                     ctx.lineWidth = 1;
                                     ctx.strokeStyle = config.screenshotMode ? color.guiwhite : color.guiblack;
@@ -5968,12 +6032,16 @@
 
                                 } {
                                     let frameplate = [];
+                                    // Smooth prediction has the same inputs for every entity in a frame.
+                                    const smoothMotion = config.prediction === 0 || config.prediction === 1 ? null : compensation();
+                                    const plainCircles = config.shaders === "Disabled";
+                                    let circleColor = null;
                                     // { "blur": 0, "offset": 0, "color": "#000000", "stroke": false, "dynamic": false }
                                     for (let i = 0; i < entities.length; i++) {
                                         let instance = entities[i];
                                         const deathFade = instance.render.status.getFade() !== 1;
                                         if (!instance.render.draws && !deathFade) continue;
-                                        let motion = compensation();
+                                        let motion = smoothMotion || compensation();
                                         if (deathFade) {
                                             if (!Number.isFinite(instance.render.deathx) || !Number.isFinite(instance.render.deathy)) {
                                                 const shortLivedProjectile = (getNow() - (instance.render.spawnedAt || 0) < 1 || instance.render.diedImmediately) && (instance.vx || instance.vy);
@@ -6052,8 +6120,37 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                         // Center it
                                         x += global.screenWidth / 2;
                                         y += global.screenHeight / 2;
-                                        drawEntity(x, y, instance, ratio, player.canSeeInvisible ? instance.alpha + .5 : instance.alpha, 1.1, instance.render.f);
-                                        if (instance.nameplate || instance.drawsHealth) frameplate.push([x, y, instance, ratio, player.canSeeInvisible ? instance.alpha + .5 : instance.alpha]);
+                                        const alpha = player.canSeeInvisible ? instance.alpha + .5 : instance.alpha;
+                                        const model = mockups[instance.index];
+                                        if (plainCircles && alpha === 1 && !deathFade && !instance.invuln &&
+                                            model && model.shape === 0 && !model.guns.length && !model.turrets.length &&
+                                            !instance.guns.length && !instance.turrets.length) {
+                                            // Keep each stroke/fill separate so overlapping bullets retain their outlines.
+                                            if (circleColor === null) {
+                                                ctx.shadowBlur = ctx.shadowOffsetX = ctx.shadowOffsetY = 0;
+                                                ctx.lineWidth = Math.max(config.mininumBorderChunk, ratio * config.borderChunk);
+                                                ctx.lineCap = "round";
+                                                ctx.lineJoin = config.pointy ? "miter" : "round";
+                                            }
+                                            const status = instance.render.status;
+                                            const fill = mixColors(getColor(instance.color), status.getColor(), status.getBlend());
+                                            if (circleColor !== fill) {
+                                                setColors(ctx, fill);
+                                                circleColor = fill;
+                                            }
+                                            const radius = safePositiveNumber(1.1 * ratio * instance.render.size / model.size * model.realSize, 0);
+                                            if (radius > 0) {
+                                                ctx.beginPath();
+                                                ctx.arc(x, y, radius, 0, 2 * Math.PI);
+                                                ctx.closePath();
+                                                ctx.stroke();
+                                                ctx.fill();
+                                            }
+                                        } else {
+                                            circleColor = null;
+                                            drawEntity(x, y, instance, ratio, alpha, 1.1, instance.render.f);
+                                        }
+                                        if (instance.nameplate || instance.drawsHealth) frameplate.push([x, y, instance, ratio, alpha]);
                                         ctx.globalAlpha = 1;
                                     };
                                     ctx.shadowBlur = 0;
@@ -6196,7 +6293,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                 drawGuiRect(ax, ay + realSize * .6, realSize, realSize * .4);
                                                 ctx.globalAlpha = 1;
                                                 let angle = -Math.PI / 4,
-                                                    picture = getEntityImageFromMockup(index, gui.color),
+                                                    picture = getHudModel(index, gui.color),
                                                     position = mockups[index].position,
                                                     scale = .8 * realSize / position.axis,
                                                     xx = ax + .5 * realSize - scale * position.middle.x * Math.cos(angle),
@@ -6225,7 +6322,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                     drawGuiRect(t.x - 100, t.y - 20, 200, -180, true);
                                                     ctx.globalAlpha = 1;
                                                     let angle = -Math.PI / 4,
-                                                        picture = getEntityImageFromMockup(index, gui.color),
+                                                        picture = getHudModel(index, gui.color),
                                                         position = mockups[index].position,
                                                         scale = .9 * realSize / position.axis,
                                                         xx = t.x - scale * position.middle.x * Math.cos(angle),
@@ -6453,24 +6550,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                         }
                                         ctx.fillStyle = color.grey;
                                         drawGuiRect(x, y, len, height);
-                                        gui.minimap.display = gui.minimap.display.filter(entry => gui.minimap.server.findIndex(real => real.id === entry.id) > -1);
-                                        for (let real of gui.minimap.server) {
-                                            let index = gui.minimap.display.findIndex(old => real.id === old.id);
-                                            if (index === -1) {
-                                                gui.minimap.display.push(real);
-                                            } else {
-                                                // Update it
-                                                let old = gui.minimap.display[index];
-                                                old.type = real.type;
-                                                old.x = lerp(old.x, real.x, .1, false);
-                                                old.y = lerp(old.y, real.y, .1, false);
-                                                old.color = real.color;
-                                                old.size = real.size;
-                                                old.width = real.width;
-                                                old.height = real.height;
-                                                gui.minimap.display[index] = old;
-                                            }
-                                        }
+                                        updateMinimap(gui.minimap);
                                         for (let entity of gui.minimap.display) {
                                             ctx.fillStyle = mixColors(getColor(entity.color), color.black, 0.3);
                                             ctx.globalAlpha = 1; //entity.alpha;
@@ -6807,7 +6887,7 @@ instance.render.deathy = instance.render.y - (shortLivedProjectile ? instance.vy
                                                     }
                                                 }
                                                 ctx.globalAlpha = 1;
-                                                let picture = getEntityImageFromMockup(model, gui.color),
+                                                let picture = getHudModel(model, gui.color),
                                                     position = mockups[model].position,
                                                     scale = .6 * len / position.axis,
                                                     xx = y + .5 * height - scale * position.middle.x * Math.cos(upgradeSpin),

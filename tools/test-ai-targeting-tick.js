@@ -15,9 +15,8 @@ const noop = { start() {}, stop() {}, reset() {}, tally() {}, set() {}, mark() {
 ctx.newLogs = new Proxy({}, { get: () => noop });
 ctx.logs = new Proxy({}, { get: () => noop });
 ctx.util.time = () => 0;
-ctx.chunkar = pairs => [pairs];
+ctx.room.wallCollisions = new Map();
 ctx.grid = { update() {}, queryForCollisionPairs: () => [] };
-ctx.room.wallCollisions = [];
 ctx.deathWithTrace = e => e.health.amount <= 0;
 ctx.destroyWithTrace = e => { e.isGhost = true; };
 ctx.purgeEntities = () => { ctx.entities = ctx.entities.filter(e => !e.isGhost); };
@@ -91,6 +90,22 @@ assert.equal(vm.runInContext('aiTargetGrid.query(-1e300, 0, 1e300, 0, () => {})'
 let visits = 0;
 assert.equal(ctx.aiTargetGrid.query(-1e12, -1e12, 1e12, 1e12, () => visits++), true);
 assert.equal(visits, 2, 'huge finite query visits occupied cells once');
+
+// Wall contacts are grouped by entity and expire even on a single-entity tick.
+const trapped = fixture(), nearby = fixture();
+ctx.entities = [trapped, nearby];
+ctx.grid.queryForCollisionPairs = () => [[trapped, nearby]];
+ctx.e = () => {
+  ctx.room.wallCollisions.set(trapped.id, [{left: true}, {right: true}]);
+  ctx.room.wallCollisions.set(nearby.id, [{left: true}]);
+};
+gameTick();
+assert.equal(trapped.health.amount, 98.5);
+assert.equal(nearby.health.amount, 100);
+ctx.entities = [trapped];
+gameTick();
+assert.equal(trapped.health.amount, 98.5);
+assert.equal(ctx.room.wallCollisions.size, 0);
 
 // The browser must load the new helper before the dynamically loaded server.
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

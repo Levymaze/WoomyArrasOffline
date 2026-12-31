@@ -2,8 +2,9 @@
 // the cell containing their AABB minimum, so a candidate's minimum can lie as
 // far left/up as its current width/height before overlapping the source AABB.
 // Growth can change that size without moving an object to another HSHG level.
-function queryHSHGCrossLevel(small, large, overlaps, emit) {
+function queryHSHGCrossLevel(small, large, overlaps, emit, extents = new Map()) {
   function extent(grid) {
+    if (extents.has(grid)) return extents.get(grid);
     let width = 0, height = 0, active = 0;
     for (const object of grid.allObjects) {
       const box = object.getAABB();
@@ -12,7 +13,9 @@ function queryHSHGCrossLevel(small, large, overlaps, emit) {
       width = Math.max(width, box.max[0] - box.min[0]);
       height = Math.max(height, box.max[1] - box.min[1]);
     }
-    return { width, height, active };
+    const result = { width, height, active, grid };
+    extents.set(grid, result);
+    return result;
   }
 
   const smallExtent = extent(small);
@@ -40,8 +43,6 @@ function queryHSHGCrossLevel(small, large, overlaps, emit) {
     const density = target.active / Math.max(1, target.grid.occupiedCells.length);
     return source.active * cells * (1 + density);
   }
-  smallExtent.grid = small;
-  largeExtent.grid = large;
   const reverse = estimate(largeExtent, smallExtent) <
     0.25 * estimate(smallExtent, largeExtent);
   if (!reverse && largeExtent.width <= large.cellSize &&

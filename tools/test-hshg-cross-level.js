@@ -114,3 +114,44 @@ for (let frame = 0; frame < 50; frame++) {
 
 assert.ok(verifiedOverlaps > 0, "test scenes must contain cross-level overlaps");
 console.log(`HSHG cross-level pairs match exhaustive scan across 50 moving Growth frames (${verifiedOverlaps} overlaps)`);
+
+// Compare the grouped search to the original pair predicate, including
+// same-level pairs and in-place team changes that do not move an object.
+const volley = new HSHG();
+const shots = Array.from({length: 144}, (_, i) => {
+  const size = i % 12 === 0 ? 24 : 6;
+  const shot = entity(i % 12 * 2, Math.floor(i / 12) * 2, size, size);
+  shot.team = 7;
+  shot.type = ["bullet", "trap", "swarm"][i % 3];
+  volley.addObject(shot);
+  return shot;
+});
+function verifyVolley() {
+  volley.update();
+  const expected = [];
+  for (let i = 0; i < shots.length; i++) {
+    const a = shots[i];
+    for (let j = i + 1; j < shots.length; j++) {
+      const b = shots[j];
+      if (a.box.active && b.box.active && HSHG._private.testAABBOverlap(a, b))
+        expected.push(key(a, b));
+    }
+  }
+  const pairs = Array.from(volley.queryForCollisionPairs(), ([a,b]) => key(a,b));
+  const callbackPairs = [];
+  volley.queryForCollisionPairs((a, b) => callbackPairs.push(key(a,b)));
+  assert.deepEqual(pairs, callbackPairs);
+  assert.deepEqual(pairs.sort(), expected.sort());
+}
+verifyVolley();
+shots[0].team = 8;
+shots[1].hitsOwnTeam = true;
+shots[2].type = shots[3].type = "tank";
+shots[4].isGhost = true;
+shots[5].box.active = false;
+verifyVolley();
+for (const team of [-1, -100, 7]) {
+  for (const shot of shots) shot.team = team;
+  verifyVolley();
+}
+console.log("Projectile grouping preserves friendly fire, opposing teams, and neutral collisions");

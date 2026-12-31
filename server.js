@@ -166,9 +166,6 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
     let rankedRoomTicker = 0,
       rankedRooms = {};
 
-    function* chunkar(e, t) {
-      for (let s = 0; s < e.length; s += t) yield e.slice(s, s + t);
-    }
     class RankedRoom {
       constructor(e) {
         (this.clients = e),
@@ -412,7 +409,7 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
           (this.gsv2HealerDefeatAnnounced = !1),
           (this.gsv2CloseQueued = !1),
           (this.squadronPoints = {}),
-          (this.wallCollisions = []),
+          (this.wallCollisions = new Map()),
           (this.cardinals = [
             ["Northwest", "Northern", "Northeast"],
             ["Western", "Center", "Eastern"],
@@ -4427,6 +4424,26 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
       getLastShot() {
         return this.lastShot;
       }
+      reloadReduction() {
+        // The same gun can outlive a master upgrade or be rebound to a turret.
+        // Cache only the class adjustment, never the skill or effective reload.
+        const body = this.body, root = getEntityRoot(body);
+        const cached = this.reloadCache;
+        if (cached && cached.index === body.index && cached.label === body.label &&
+            cached.rootIndex === root.index && cached.rootLabel === root.label &&
+            cached.rootType === root.type && cached.dominator === root.isDominator &&
+            cached.offset === room.manualOffset && cached.gunLabel === this.label &&
+            cached.reload === this.settings.reload && cached.recoil === this.settings.recoil)
+          return cached.value;
+        const value = getGunReloadReduction(body, this.label, this);
+        this.reloadCache = {
+          index: body.index, label: body.label, rootIndex: root.index,
+          rootLabel: root.label, rootType: root.type, dominator: root.isDominator,
+          offset: room.manualOffset, gunLabel: this.label,
+          reload: this.settings.reload, recoil: this.settings.recoil, value,
+        };
+        return value;
+      }
       liveButBetter() {
         if ((this.recoil(), this.canShoot)) {
           let e = this.body.skill,
@@ -4438,7 +4455,7 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                   this.body.children.length *
                     (7 === this.calculator ? e.rld : 1);
           let s = this.settings.reload,
-            i = getGunReloadReduction(this.body, this.label, this);
+            i = this.reloadReduction();
           i > 0 &&
             Number.isFinite(s) &&
             (s = Math.max(minGunReloadUnits, s - i));
@@ -5081,7 +5098,15 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
         });
       },
       purgeEntities = () => {
-        entities = entities.filter((e) => !e.isGhost);
+        // Keep simulation order stable without allocating a new list every tick.
+        let write = 0;
+        for (let read = 0; read < entities.length; read++) {
+          const entity = entities[read];
+          if (entity.isGhost) continue;
+          if (write !== read) entities[write] = entity;
+          write++;
+        }
+        entities.length = write;
       },
       bringToLife = (() => {
         const e = (e, t, s) => {
@@ -5359,7 +5384,7 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
           }),
           (this.multiboxLoop = this.multiboxLoop.bind(this)),
           (this.getAABB = (() => {
-            let e = {},
+            let e = { min: [0, 0], max: [0, 0], active: false, size: 0 },
               t = 0;
             return (
               (this.updateAABB = (s) => {
@@ -5418,35 +5443,25 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                             this.submarine.hydro.duration
                           )),
                           (this.submarine.hydro.lastTick = Date.now()))));
-                let i = this.width ? this.realSize * this.width : this.realSize,
-                  a = this.height ? this.realSize * this.height : this.realSize,
-                  o =
-                    Math.min(this.x, this.x + this.velocity.x + this.accel.x) -
-                    i -
-                    5,
-                  r =
-                    Math.min(this.y, this.y + this.velocity.y + this.accel.y) -
-                    a -
-                    5,
-                  n =
-                    Math.max(this.x, this.x + this.velocity.x + this.accel.x) +
-                    i +
-                    5,
-                  l =
-                    Math.max(this.y, this.y + this.velocity.y + this.accel.y) +
-                    a +
-                    5,
-                  h = ((e, t, s, i) =>
-                    Math.max(Math.abs(s - e), Math.abs(i - t)))(o, r, n, r),
-                  d = t / h;
-                (e = {
-                  min: [o, r],
-                  max: [n, l],
-                  active: !0,
-                  size: h,
-                }),
-                  (d > Math.SQRT2 || d < Math.SQRT1_2) &&
-                    (this.removeFromGrid(), this.addToGrid(), (t = e.size));
+                const size = this.realSize;
+                const width = this.width ? size * this.width : size;
+                const height = this.height ? size * this.height : size;
+                const nextX = this.x + this.velocity.x + this.accel.x;
+                const nextY = this.y + this.velocity.y + this.accel.y;
+                // HSHG reads the current bounds directly. Reuse both coordinate arrays.
+                e.min[0] = Math.min(this.x, nextX) - width - 5;
+                e.min[1] = Math.min(this.y, nextY) - height - 5;
+                e.max[0] = Math.max(this.x, nextX) + width + 5;
+                e.max[1] = Math.max(this.y, nextY) + height + 5;
+                e.active = true;
+                // Preserve the existing horizontal-span threshold for grid reinsertion.
+                e.size = Math.abs(e.max[0] - e.min[0]);
+                const ratio = t / e.size;
+                if (ratio > Math.SQRT2 || ratio < Math.SQRT1_2) {
+                  this.removeFromGrid();
+                  this.addToGrid();
+                  t = e.size;
+                }
               }),
               () => e
             );
@@ -8659,38 +8674,28 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
       }
     }
     const logs = (() => {
+        // The speed monitor only consumes sums and averages.
         const e = () => {
-          let e = {
-            data: [],
-            time: util.time(),
-            count: 0,
-          };
+          let start = util.time(), total = 0, samples = 0, count = 0;
+          function sum() {
+            const value = total;
+            total = samples = 0;
+            return value;
+          }
           return {
-            set: () => {
-              e.time = util.time();
+            set() { start = util.time(); },
+            mark() { total += util.time() - start; samples++; },
+            record() {
+              const n = samples;
+              return n ? sum() / n : 0;
             },
-            mark: () => {
-              var t;
-              (t = e).data.push(util.time() - t.time);
+            sum,
+            count() {
+              const value = count;
+              count = 0;
+              return value;
             },
-            record: () =>
-              ((e) => {
-                let t = util.averageArray(e.data);
-                return (e.data = []), t;
-              })(e),
-            sum: () =>
-              ((e) => {
-                let t = util.sumArray(e.data);
-                return (e.data = []), t;
-              })(e),
-            count: () =>
-              ((e) => {
-                let t = e.count;
-                return (e.count = 0), t;
-              })(e),
-            tally: () => {
-              e.count++;
-            },
+            tally() { count++; },
           };
         };
         return {
@@ -8707,6 +8712,8 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
         };
       })(),
       newLogs = (function () {
+        // Detailed per-entity probes are independent of the FPS monitor above.
+        const enabled = !!globalThis.__profileEntityTimings;
         class e {
           constructor(e) {
             (this.name = e),
@@ -8716,9 +8723,10 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
               (this.count = 0);
           }
           start() {
-            this.startAt = Date.now();
+            if (enabled) this.startAt = Date.now();
           }
           stop() {
+            if (!enabled) return;
             (this.time += Date.now() - this.startAt),
               (this.totalTime += this.time),
               this.tally();
@@ -8987,8 +8995,11 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
           get open() {
             return !0;
           }
+          sendPacket(packet) {
+            if (this.open) this._socket.send(e.encode(packet), "server");
+          }
           talk(...t) {
-            this.open && this._socket.send(e.encode(t), "server");
+            this.sendPacket(t);
           }
           lastWords(...t) {
             this.open && this._socket.send(e.encode(t), "server");
@@ -9286,7 +9297,7 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                     e.hydro.duration
                   );
                 } else this.talk("sub", !1);
-                this.talk(
+                const packet = [
                   "u",
                   !(null == t.body || !t.body.controllingSquadron),
                   null != t.body && null != t.body.cameraShiftFacing,
@@ -9298,9 +9309,14 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                   s.vy,
                   ...t.gui(),
                   l,
-                  ...o.flat()
-                ),
-                  newLogs.network.stop();
+                ];
+                // Avoid flattening and spreading a whole frame into function arguments.
+                // A large volley can exceed the browser's argument limit.
+                for (const fields of o) {
+                  for (let j = 0; j < fields.length; j++) packet.push(fields[j]);
+                }
+                this.sendPacket(packet);
+                newLogs.network.stop();
               },
             }),
               views.push(this.view);
@@ -12813,8 +12829,9 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
                                 "minion" !== t.type &&
                                 "drone" !== t.type)
                             ) {
-                              room.wallCollisions.push({
-                                id: t.id,
+                              let hits = room.wallCollisions.get(t.id);
+                              if (!hits) room.wallCollisions.set(t.id, hits = []);
+                              hits.push({
                                 justForceIt:
                                   !(a || o || r || n) || y.isShorterThan(t.size),
                                 left: (a && !r && !n) || (l && !d && !c),
@@ -12948,8 +12965,8 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
             }
           },
           t = (e) => {
-            let t = room.wallCollisions.filter((t) => t.id === e.id);
-            if (t.length > 1) {
+            const t = room.wallCollisions.size && room.wallCollisions.get(e.id);
+            if (t && t.length > 1) {
               let s = t.some((e) => e.justForceIt);
               if (!s)
                 for (let e = 1; e < t.length; e++)
@@ -13014,6 +13031,7 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
               fallbackReconsiderations: 0, buildListMs: 0, targetingMs: 0,
               controllerMs: 0 });
           }
+          room.wallCollisions.clear();
           if (
             (newLogs.location.reset(),
             newLogs.death.reset(),
@@ -13034,9 +13052,10 @@ for (let e of ["log", "warn", "info", "spawn", "error"]) {
             newLogs.collision.start(),
             entities.length > 1)
           ) {
-            (room.wallCollisions = []), grid.update();
-            let t = grid.queryForCollisionPairs();
-            for (let s of chunkar(t, 400)) for (let t of s) e(t);
+            grid.update();
+            // Resolve the snapshot in discovery order, after grid traversal finishes.
+            const pairs = grid.queryForCollisionPairs();
+            for (let i = 0; i < pairs.length; i++) e(pairs[i]);
           }
           newLogs.collision.stop(), logs.collide.mark(), logs.entities.set();
           aiTargetGrid.refresh();

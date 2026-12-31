@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { performance } = require('node:perf_hooks');
 const root = path.resolve(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 const gridSource = fs.readFileSync(path.join(root, 'js/ai-target-grid.js'), 'utf8');
 let nextId = 0;
 function entity(options = {}) {
@@ -173,7 +173,7 @@ function tests() {
   ctx.newLogs = new Proxy({}, { get: () => noop });
   ctx.logs = new Proxy({}, { get: () => noop });
   ctx.util.time = () => 1;
-  ctx.chunkar = pairs => [pairs];
+  ctx.room.wallCollisions = new Map();
   const first = entity({ x: 4000 }), second = entity({ x: 300 });
   for (const e of [first, second]) {
     e.activation = { update() {}, check() { return true; } }; e.updateAABB = () => {};
